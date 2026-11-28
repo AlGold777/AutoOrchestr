@@ -119,7 +119,7 @@ test('abandon: batch ABANDONED_UNKNOWN, budget stays spent, PARTIAL_RECOVERY, pa
   assert.equal(result.state.budget.usedCalls, 1);
   assert.equal((await x.store.getPacket(x.id, 1)).status, 'PARTIAL_RECOVERY');
   assert.equal(result.state.phase, 'PAUSED'); assert.equal(result.state.lastDecision.reason, 'PARTIAL_OR_UNCERTAIN');
-  // a person presses Continue: the next cycle starts from the task alone (the partial packet is no evidence) and does not break
+  // a person presses Continue: the next cycle starts from the task alone (a PARTIAL_RECOVERY packet holds no recorded result, so there is nothing to reuse) and does not break
   const next = await x.newRunner().resume(x.id);
   assert.equal(x.prompts.length, 2);
   assert.equal(x.prompts[0].runId, x.id + ':cycle:2'); assert.match(x.prompts[0].text, /Investigate/); assert.doesNotMatch(x.prompts[0].text, /CIRCLE: iteration/);

@@ -156,12 +156,12 @@ function createCircleRunner({bridge,storage=root.chrome?.storage?.local,
     const RESERVE_CALLS=2; // P5: вызовы, которые остаются на проверку и завершение
     const roleOfRef=r=>policyApi?.roleOf?policyApi.roleOf(registry,r):null;
     // A cycle without a complete result (interrupted, abandoned, no answer) stays in history but is not evidence.
-    const readable=async(researchId,n)=>{try{await contextApi.readCycle(store,researchId,n);return true;}
+    const readable=async(researchId,n,partial=false)=>{try{await contextApi.readCycle(store,researchId,n,{partial});return true;}
      catch(error){if(['CIRCLE_RESULT_NOT_SETTLED','CIRCLE_NO_ACCEPTED_EVIDENCE','CIRCLE_COMMITTED_PACKET_MISSING'].includes(error?.message))return false;throw error;}};
-    // Only finished work cycles are evidence.
-    const evidenceCycles=async(state,upTo)=>{
+    // Work cycles are evidence; answers of an unfinished one enter marked PARTIAL (F6). skip: the cycle Resume continues, its steps are reused.
+    const evidenceCycles=async(state,upTo,skip=null)=>{
      const cycles=[];
-     for(let n=1;n<=upTo;n++){const p=await store.getPacket(state.researchId,n);if(p&&(!policyApi||roleOfRef(p.pipelineRef)==='work')&&await readable(state.researchId,n))cycles.push(n);}
+     for(let n=1;n<=upTo;n++){const p=await store.getPacket(state.researchId,n);if(p&&(!policyApi||roleOfRef(p.pipelineRef)==='work')&&n!==skip&&await readable(state.researchId,n,true))cycles.push(n);}
      return cycles;
     };
     // The latest independent check goes into every following work cycle, whole: a CONTRADICTED verdict must not be lost.
@@ -183,7 +183,7 @@ function createCircleRunner({bridge,storage=root.chrome?.storage?.local,
      store,makeAdapter,loadPipeline,
      policy:policyApi?policyApi.createPolicy({registry,models,validateSchema:probe.validate,estimateCalls:probe.estimateCalls,
        validateSummarySchema:contextMode==='latest-summary'?contextApi.validateSummarySchema:null,maxPromptChars,reserveCalls:RESERVE_CALLS}):undefined,
-      resolveTask:async({state,store,pipeline})=>{try{let context;
+      resolveTask:async({state,store,pipeline,resumeCycle=null})=>{try{let context;
        if(pipeline?.role==='verify'){
         // The verifier sees only the task, the claim and the procedure: no research answers, no analyst text.
         const origin=await store.getPacket(state.researchId,policyApi.cycleOfRef(pipeline.ref));
@@ -243,7 +243,7 @@ function createCircleRunner({bridge,storage=root.chrome?.storage?.local,
         return task;
        }
        // With an analyst, its cycles are not evidence for the work cycle: only finished work cycles (of any strategy) count.
-       const cycles=state.lastCommittedPacket!=null?await evidenceCycles(state,state.lastCommittedPacket):[];
+       const cycles=state.lastCommittedPacket!=null?await evidenceCycles(state,state.lastCommittedPacket,resumeCycle):[];
        const checked=(await verificationBlock(state))+(await knowledgeBlock(state)),room=Math.floor(maxPromptChars*0.8)-checked.length;
        // Nothing finished yet (every earlier cycle was a partial recovery): the work starts from the task again.
        if(state.lastCommittedPacket!=null&&!cycles.length){

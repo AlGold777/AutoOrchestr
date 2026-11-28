@@ -100,12 +100,47 @@
     // Upper bound of the model requests of one execution: every enabled participant of every round,
     // once per attempt (execute runs Basic with maxAttempts 1, so a rejected answer is not resent).
     const ATTEMPTS = 1;
-    function estimateCalls(schema) {
+    function estimateCalls(schema, { resumeFrom = null } = {}) {
+      const reused = resumeFrom ? resumeSnapshot(resumeFrom, schemaApi.assemble(clone(schema), { roleText: () => '' })).count : 0;
+      let skip = reused;
       return (schema?.steps || []).filter((step) => step.kind === 'round')
-        .reduce((sum, step) => sum + activeModels(step).length, 0) * ATTEMPTS;
+        .reduce((sum, step) => (skip-- > 0 ? sum : sum + activeModels(step).length), 0) * ATTEMPTS;
     }
 
-    async function execute({ researchId, cycleId, runId, schema, task, maxCalls, maxPromptChars, signal } = {}) {
+    // F6: принятые ответы неполного цикла не оплачиваются снова. Из отчёта прошлого цикла берётся начало плана, которое движок
+    // уже прошёл: шаги до последнего целиком, последний шаг только если ответили все его участники. Остальное выполняется заново.
+    function resumeSnapshot(report, plan) {
+      const prior = Array.isArray(report?.steps) ? report.steps : [];
+      const texts = new Map();
+      const results = [];
+      const visits = {};
+      for (let index = 0; index < prior.length; index += 1) {
+        const item = prior[index];
+        const step = plan[index];
+        if (!step || step.kind !== 'round' || item?.ref !== step.ref || item.skipped) break;
+        const outcome = item.outcome || {};
+        const answered = (value) => value?.ok === true && nonempty(value.text);
+        const done = Object.values(outcome).some(answered) &&
+          (index < prior.length - 1 || step.models.every((model) => answered(outcome[model.id ?? model.name])));
+        if (!done) break;
+        const saved = {};
+        for (const [id, value] of Object.entries(outcome)) {
+          const { text, ...rest } = value || {};
+          if (answered(value)) {
+            const ref = 'resume:' + index + ':' + id;
+            texts.set(ref, text);
+            saved[id] = { ...rest, textRef: ref };
+          } else saved[id] = rest;
+        }
+        results.push({ stepRef: step.ref, index: step.index, visit: item.visit || 1, valid: item.valid !== false, skipped: false, outcome: saved });
+        visits[step.ref ?? '#' + step.index] = item.visit || 1;
+      }
+      const next = plan[results.length];
+      return { count: results.length, texts,
+        snapshot: results.length ? { pc: next ? next.ref : null, visits, decisions: {}, results, ownerAnswers: [] } : null };
+    }
+
+    async function execute({ researchId, cycleId, runId, schema, task, maxCalls, maxPromptChars, signal, resumeFrom = null } = {}) {
       if (![researchId, runId, task].every(nonempty) || !positiveInt(cycleId) ||
           !positiveInt(maxCalls) || !positiveInt(maxPromptChars)) {
         throw fail('INVALID_RUN', 'researchId, runId, task, positive cycleId, maxCalls and maxPromptChars are required');
@@ -126,6 +161,9 @@
       for (const step of steps) {
         for (const model of step.models) if (model.maxWords == null) model.maxWords = settings.maxWords;
       }
+      const resumed = resumeFrom ? resumeSnapshot(resumeFrom, steps) : null;
+      const texts = resumed ? new Map(resumed.texts) : null;
+      let textSeq = 0;
       const aborter = new AbortController();
       const propagateAbort = () => aborter.abort();
       if (signal?.aborted) aborter.abort();
@@ -208,7 +246,7 @@
 
       try {
         if (aborter.signal.aborted) throw fail('CANCELLED');
-        await persist({ type: 'RUN_INTENT', schema: schemaCopy, task, maxCalls, maxPromptChars });
+        await persist({ type: 'RUN_INTENT', schema: schemaCopy, task, maxCalls, maxPromptChars, ...(resumed?.count ? { reusedSteps: resumed.count } : {}) });
         // A participant without an answer is handled as in Basic: the page is read again, the time of the Basic settings
         // is waited, then the participant is skipped and the rounds go on without it. Nothing is sent again (ATTEMPTS = 1).
         // Without a reread callback the old behaviour stays: the run stops.
@@ -228,6 +266,9 @@
           maxAttempts: ATTEMPTS, maxPromptChars, semiAuto: false,
           runMaxWords: settings.maxWords, runStrictLength: settings.strictLength,
           decide: () => 'stop',
+          ...(resumed?.snapshot ? { resume: resumed.snapshot,
+            putText: (value) => { const ref = 'new:' + (++textSeq); texts.set(ref, value); return ref; },
+            getText: (ref) => texts.get(ref) } : {}),
           ...noAnswer
         });
         if (blockedReason === 'CHECKPOINT_FAILED') throw fail('CHECKPOINT_FAILED');

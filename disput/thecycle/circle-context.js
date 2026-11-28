@@ -1,23 +1,26 @@
 // Circle infrastructure: build the next Basic task exclusively from committed evidence.
 (function(root){'use strict';
-function extractAnswers(report){
+// partial:true — ответы незавершённого цикла тоже читаются, каждая строка помечена partial (F6).
+function extractAnswers(report,{partial=false}={}){
  const c=root.TheCycleController||(typeof require==='function'?require('./controller.js'):null);
- if(!c?.isCycleSettled(report))throw Error('CIRCLE_RESULT_NOT_SETTLED');
+ const settled=!!c?.isCycleSettled(report);
+ if(!settled&&!partial)throw Error('CIRCLE_RESULT_NOT_SETTLED');
  const rows=[];
  for(const [stepIndex,step] of (report.steps||[]).entries())
   for(const [model,value] of Object.entries(step.outcome||{}))
    if(value?.ok===true&&typeof value.text==='string'&&value.text.trim())
-    rows.push({step:stepIndex+1,model:value.model||model,text:value.text});
+    rows.push({step:stepIndex+1,model:value.model||model,text:value.text,...(settled?{}:{partial:true})});
  if(!rows.length)throw Error('CIRCLE_NO_ACCEPTED_EVIDENCE');
  return rows;
 }
-async function readCycle(store,researchId,cycleId){
+async function readCycle(store,researchId,cycleId,{partial=false}={}){
  const packet=await store.getPacket(researchId,cycleId);
  if(!packet||packet.status!=='RECORDED_RESULT'||packet.cycleId!==cycleId||packet.researchId!==researchId)
   throw Error('CIRCLE_COMMITTED_PACKET_MISSING');
  const events=await store.getEvents(researchId,packet.runId);
  const report=events.find(e=>e.eventId===packet.resultEventId)?.payload?.report;
- return {packet,report,answers:extractAnswers(report)};
+ const answers=extractAnswers(report,{partial});
+ return {packet,report,answers,partial:answers.some(row=>row.partial)};
 }
 const MODES=Object.freeze(['all-evidence','latest-summary']);
 // Experiment-only opt-in via the existing composer, or an explicit runtime option.
@@ -97,9 +100,9 @@ async function buildTask({state,store,maxChars=16000,onContext=()=>{},mode='all-
  let oldest=order[0];
  for(const id of order){
   if(left<=256)break;
-  const {packet,answers}=await readCycle(store,state.researchId,id);
+  const {packet,answers}=await readCycle(store,state.researchId,id,{partial:true});
   for(const row of answers){
-   const prefix='\n[cycle='+id+' run='+packet.runId+' step='+row.step+' model='+row.model+']\n';
+   const prefix='\n[cycle='+id+' run='+packet.runId+' step='+row.step+' model='+row.model+(row.partial?' PARTIAL':'')+']\n';
    const room=left-prefix.length-16;
    if(room<64)break;
    const excerpt=row.text.length>room?row.text.slice(0,room)+' [TRUNCATED]':row.text;

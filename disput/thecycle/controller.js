@@ -219,11 +219,24 @@
           await releaseIfSettled(next);
           return result(next, 'PAUSED', { reason: 'INVALID_PIPELINE', errors: checked.errors });
         }
+        // F6: после паузы PARTIAL_OR_UNCERTAIN цикл по той же схеме продолжается: принятые шаги прошлого цикла не отправляются заново.
+        let resumeFrom = null, resumeCycle = null;
+        if (state.lastDecision?.reason === 'PARTIAL_OR_UNCERTAIN' && state.lastCommittedPacket != null) {
+          const prior = await store.getPacket(researchId, state.lastCommittedPacket);
+          if (prior && prior.status === 'RECORDED_RESULT' && prior.pipelineRef === state.pipelineRef) {
+            const events = await store.getEvents(researchId, prior.runId);
+            const report = events.find((row) => row.eventId === prior.resultEventId)?.payload?.report;
+            if (report && !isCycleSettled(report) && !(report.unresolvedBatchIds || []).length &&
+                !['UNKNOWN', 'BUDGET_EXHAUSTED'].includes(report.status) && report.stopReason !== 'UNKNOWN_DISPATCH') {
+              resumeFrom = report; resumeCycle = prior.cycleId;
+            }
+          }
+        }
         // The remaining budget must cover the whole next cycle: pause before any request when it cannot.
         // reserveCalls: calls kept for what must follow this cycle (the analyst after a work cycle).
         const reserve = Number.isSafeInteger(pipeline.reserveCalls) && pipeline.reserveCalls > 0 ? pipeline.reserveCalls : 0;
         if (typeof adapter.estimateCalls === 'function') {
-          const need = adapter.estimateCalls(pipeline.schema);
+          const need = adapter.estimateCalls(pipeline.schema, { resumeFrom });
           if (pos(need) && (need > Math.min(remaining, maxCallsPerCycle) || need + reserve > remaining)) {
             const next = await store.decide(fence, { expectedVersion: state.stateVersion, action: 'PAUSE', reason: 'BUDGET_INSUFFICIENT_FOR_CYCLE' });
             await releaseIfSettled(next);
@@ -235,7 +248,7 @@
         let task = state.task;
         if (resolveTask) {
           try {
-            task = await resolveTask({ state, store, pipeline });
+            task = await resolveTask({ state, store, pipeline, resumeCycle });
             if (!str(task) || task.length > maxPromptChars) throw fail('CONTEXT_INVALID');
           } catch (error) {
             const next = await store.decide(fence, { expectedVersion: state.stateVersion, action: 'PAUSE', reason: 'CONTEXT_UNAVAILABLE' });
@@ -252,7 +265,7 @@
           await store.prepareRun(fence, { expectedVersion: state.stateVersion, runId, cycleId,
             pipelineRef: state.pipelineRef, maxCalls });
           const report = await adapter.execute({ researchId, cycleId, runId, schema: pipeline.schema,
-            task, maxCalls, maxPromptChars, signal: aborter.signal });
+            task, maxCalls, maxPromptChars, signal: aborter.signal, ...(resumeFrom ? { resumeFrom } : {}) });
           const next = await safeState(researchId);
           // Never use the return value as authority for continuation: the
           // durable journal and packet commit must be observed in later ticks.
