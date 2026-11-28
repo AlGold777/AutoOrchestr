@@ -126,11 +126,13 @@ test('reload after a recorded answer and before the report: the recorded step is
   assert.equal(resumed.state.budget.usedCalls, 3);
 });
 
-const kn = (claim) => ({ bases: [{ id: 'b1', kind: 'EXPERT_CONFIRMATION', ref: { cycleId: 1, step: 1, model: 'GPT' }, provenance: { model: 'GPT', role: 'work' } }], claims: [{ id: 'k1', rev: 1, statement: claim, status: 'SUPPORTED', basisRefs: ['b1'] }] });
+// F1: при VERIFY утверждение — кандидат; SUPPORTED выставляется после проверки со ссылкой на цикл verify (3).
+const sup = (claim) => ({ bases: [{ id: 'b2', kind: 'REPRODUCIBLE_CHECK', ref: { cycleId: 3, step: 1, model: 'Claude' }, provenance: { model: 'Claude', role: 'verify' } }], claims: [{ id: 'k1', rev: 2, statement: claim, status: 'SUPPORTED', basisRefs: ['b2'] }] });
+const kn = (claim) => ({ claims: [{ id: 'k1', rev: 1, statement: claim, status: 'CANDIDATE', basisRefs: [] }] });
 test('a verified solution survives an analyst cycle interrupted by Stop', async () => {
   let asked = 0;
   const x = await harness({ models: ['GPT', 'Claude'], workSchema: oneRound(['GPT']),
-    analyst: () => (++asked === 1 ? json({ action: 'VERIFY', reason: 'r', refs: [refOf(1)], claim: 'c', procedure: [{ id: 'p1', check: 'k' }], knowledge: kn('c') }) : json({ ...JSON.parse(complete(refOf(1))), verifies: 'k1' })),
+    analyst: () => (++asked === 1 ? json({ action: 'VERIFY', reason: 'r', refs: [refOf(1)], claim: 'c', procedure: [{ id: 'p1', check: 'k' }], knowledge: kn('c') }) : json({ ...JSON.parse(complete(refOf(1))), verifies: 'k1', knowledge: sup('c') })),
     verifier: [VERIFIED], onSend: async (c) => { if (c.cycle === 4 && c.role === 'analyst') await x.runner.stop(); } }).init();
   let result = await x.runner.start({ task: 'T', maxCalls: 12 });
   assert.equal(result.state.phase, 'PAUSED');

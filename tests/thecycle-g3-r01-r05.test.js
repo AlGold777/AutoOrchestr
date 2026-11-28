@@ -10,10 +10,12 @@ const proc = [{ id: 'p1', check: 'пересчитать' }];
 const p1 = { id: 'p1', result: 'PASS', evidence: 'e1' };
 const cover = (result = 'PASS') => ({ id: 'COVERS_TASK', result, evidence: 'охват' });
 const verdict = (v, checks = [p1, cover()], limitations = []) => json({ verdict: v, checks, limitations });
-const kn = (claim) => ({ bases: [{ id: 'b1', kind: 'EXPERT_CONFIRMATION', ref: { cycleId: 1, step: 1, model: 'GPT' }, provenance: { model: 'GPT', role: 'work' } }], claims: [{ id: 'k1', rev: 1, statement: claim, status: 'SUPPORTED', basisRefs: ['b1'] }] });
+// F1: при VERIFY утверждение — кандидат; SUPPORTED выставляется после проверки со ссылкой на цикл verify (3).
+const sup = (claim) => ({ bases: [{ id: 'b2', kind: 'REPRODUCIBLE_CHECK', ref: { cycleId: 3, step: 1, model: 'Claude' }, provenance: { model: 'Claude', role: 'verify' } }], claims: [{ id: 'k1', rev: 2, statement: claim, status: 'SUPPORTED', basisRefs: ['b2'] }] });
+const kn = (claim) => ({ claims: [{ id: 'k1', rev: 1, statement: claim, status: 'CANDIDATE', basisRefs: [] }] });
 const verify = (procedure = proc, claim = 'часть задачи решена') => json({ action: 'VERIFY', reason: 'r', refs: [REF], claim, procedure, knowledge: kn(claim) });
 const complete = json({ action: 'COMPLETE', reason: 'ok', refs: [REF] });
-const completeK = json({ action: 'COMPLETE', reason: 'ok', refs: [REF], verifies: 'k1' });
+const completeK = json({ action: 'COMPLETE', reason: 'ok', refs: [REF], verifies: 'k1', knowledge: sup('часть задачи решена') });
 const cont = json({ action: 'CONTINUE', reason: 'ещё', refs: [REF] });
 const work = { schemaVersion: 1, origin: 'user', run: { policy: 'manual' }, steps: [{ ref: 'r1', kind: 'round', models: [{ name: 'GPT' }] }] };
 const THREE = ['GPT', 'Claude', 'Qwen'];

@@ -163,11 +163,13 @@ const checks = (a = 'PASS', b = 'PASS') => [{ id: 'p1', result: a, evidence: 'e1
 const cover = { id: 'COVERS_TASK', result: 'PASS', evidence: 'covers' };
 const verdict = (v) => json({ verdict: v, checks: [...checks(), cover], limitations: [] });
 
-const kn = (claim) => ({ bases: [{ id: 'b1', kind: 'EXPERT_CONFIRMATION', ref: { cycleId: 1, step: 1, model: 'GPT' }, provenance: { model: 'GPT', role: 'work' } }], claims: [{ id: 'k1', rev: 1, statement: claim, status: 'SUPPORTED', basisRefs: ['b1'] }] });
+// F1: при VERIFY утверждение — кандидат; SUPPORTED выставляется после проверки со ссылкой на цикл verify (3).
+const sup = (claim) => ({ bases: [{ id: 'b2', kind: 'REPRODUCIBLE_CHECK', ref: { cycleId: 3, step: 1, model: 'Claude' }, provenance: { model: 'Claude', role: 'verify' } }], claims: [{ id: 'k1', rev: 2, statement: claim, status: 'SUPPORTED', basisRefs: ['b2'] }] });
+const kn = (claim) => ({ claims: [{ id: 'k1', rev: 1, statement: claim, status: 'CANDIDATE', basisRefs: [] }] });
 test('3a. verified final: VERIFY -> another model VERIFIED, all PASS -> COMPLETE gives VERIFIED_SOLUTION', async () => {
   const two = oneRound(['GPT', 'DeepSeek']);
   const verify = json({ action: 'VERIFY', reason: 'r', refs: [refOf(1, 1, 'DeepSeek')], claim: 'x=1', procedure: proc, knowledge: kn('x=1') });
-  const x = await harness({ models: ['GPT', 'DeepSeek', 'Qwen'], workSchema: two, analyst: [verify, { ...JSON.parse(complete(refOf(1))), verifies: 'k1' } && json({ ...JSON.parse(complete(refOf(1))), verifies: 'k1' })], verifier: [verdict('VERIFIED')] }).init();
+  const x = await harness({ models: ['GPT', 'DeepSeek', 'Qwen'], workSchema: two, analyst: [verify, { ...JSON.parse(complete(refOf(1))), verifies: 'k1' } && json({ ...JSON.parse(complete(refOf(1))), verifies: 'k1', knowledge: sup('x=1') })], verifier: [verdict('VERIFIED')] }).init();
   const r = await x.runner.start({ task: 'Solve it', maxCalls: 12 });
   assert.equal(r.state.phase, 'COMPLETED'); assert.equal(r.state.finalStatus, 'VERIFIED_SOLUTION');
   const v = x.transport.filter((t) => t.role === 'verifier');

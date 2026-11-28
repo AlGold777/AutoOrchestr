@@ -33,7 +33,20 @@
   }
 
   // Применяет одну дельту цикла cycleId к состоянию. Возвращает новое состояние; при ошибке состояние не меняется.
-  function applyDelta(prev, delta, cycleId) {
+  // ctx = {packets: Map cycleId -> пакет, ownerEvidence: [id оснований, записанных владельцем]}. Без ctx сильных оснований нет.
+  // Сила основания определяется журналом, а не словами аналитика: kind/provenance — только заявка.
+  const VERIFY_REF = /:verify:c\d+$/;
+  const GOOD_VERDICT = { SUPPORTED: ['VERIFIED', 'PASS'], REFUTED: ['VERIFIED', 'PASS', 'CONTRADICTED'] };
+  function groundedStrong(b, ctx, target) {
+    if (!b || b.partial || !STRONG_KIND.includes(b.kind)) return false;
+    if (b.kind === 'OWNER_EVIDENCE') return (ctx?.ownerEvidence || []).includes(b.id);
+    const pk = ctx?.packets?.get(b.ref.cycleId);
+    const rec = pk?.decision?.detail?.verificationRecord;
+    return !!rec && VERIFY_REF.test(pk.pipelineRef || '') && (GOOD_VERDICT[target] || GOOD_VERDICT.SUPPORTED).includes(rec.verdict);
+  }
+  const normStatement = (v) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
+
+  function applyDelta(prev, delta, cycleId, ctx) {
     checkFormat(delta);
     const s = copy(prev);
     const total = LISTS.reduce((n, l) => n + (delta[l]?.length || 0), 0);
@@ -46,7 +59,7 @@
       s.bases[b.id] = { ...copy(b), partial: b.partial === true, cycleId };
     }
     const basisOk = (list) => Array.isArray(list) && list.every((id) => s.bases[id]);
-    const strong = (list) => list.some((id) => STRONG_KIND.includes(s.bases[id].kind) && !s.bases[id].partial);
+    const strong = (list, target) => list.some((id) => groundedStrong(s.bases[id], ctx, target));
 
     for (const o of delta.obligations || []) {
       if (!isObj(o) || !str(o.id) || !OBLIGATION_STATUS.includes(o.status)) throw fail('KNOWLEDGE_SHAPE_INVALID', 'obligation');
@@ -78,17 +91,29 @@
         const m = /^(.+):(\d+)$/.exec(d);
         if (!m || !s.claims[m[1]] || s.claims[m[1]].rev < Number(m[2]) || m[1] === c.id) throw fail('KNOWLEDGE_BAD_REF', 'dependsOn ' + d);
       }
-      const statusChanged = old ? old.status !== c.status : c.status !== 'CANDIDATE';
-      if (statusChanged) {
+      let status = c.status, downgrade = null;
+      const fresh0 = own.filter((id) => s.bases[id].cycleId === cycleId);
+      // F2: изменённый текст без свежего подтверждённого сильного основания — снова кандидат.
+      const textChanged = !!old && normStatement(old.statement) !== normStatement(c.statement);
+      const freshStrong = ['SUPPORTED', 'REFUTED'].includes(c.status) && strong(fresh0, c.status);
+      if (textChanged && !freshStrong) { status = 'CANDIDATE'; downgrade = 'STATEMENT_CHANGED'; }
+      const statusChanged = old ? old.status !== status : status !== 'CANDIDATE';
+      if (downgrade) { /* сброс по изменению текста не требует основания */ }
+      else if (statusChanged) {
         // Пустой ответ, молчание, снижение уверенности и спор без основания статус не меняют.
         if (own.length < 1) throw fail('KNOWLEDGE_NO_BASIS', 'смена статуса ' + c.id);
         // Основания, уже учтённые в прошлой ревизии, смену статуса не обосновывают.
         const fresh = own.filter((id) => s.bases[id].cycleId === cycleId);
         if (old && fresh.length < 1) throw fail('KNOWLEDGE_NO_BASIS', 'нет нового основания ' + c.id);
-        if (['SUPPORTED', 'REFUTED'].includes(c.status) && !strong(fresh.length ? fresh : own)) throw fail('KNOWLEDGE_WEAK_BASIS', c.id + ': ответ модели даёт только DISPUTED');
+        if (['SUPPORTED', 'REFUTED'].includes(c.status) && !strong(fresh.length ? fresh : own, c.status)) {
+          // F1: сильным считается только основание, подтверждённое журналом (цикл verify с вердиктом или запись владельца).
+          if (old) throw fail('KNOWLEDGE_WEAK_BASIS', c.id + ': основание не подтверждено журналом; ответ модели даёт только DISPUTED');
+          status = 'CANDIDATE'; downgrade = 'KNOWLEDGE_WEAK_BASIS'; // новое утверждение без подтверждённого основания — кандидат
+        }
       }
       const union = [...new Set([...(old?.basisRefs || []), ...own])]; // прежнее основание не удаляется
-      s.claims[c.id] = { ...(old || {}), ...copy(c), basisRefs: union, cycleId };
+      s.claims[c.id] = { ...(old || {}), ...copy(c), status, basisRefs: union, cycleId };
+      if (downgrade) s.claims[c.id].downgrade = downgrade; else delete s.claims[c.id].downgrade;
       changedClaims.push(c.id);
     }
     // Новая ревизия утверждения делает зависимые подлежащими переоценке (полнота зависимостей не заявляется).
@@ -133,14 +158,15 @@
 
   // packets: пакеты исследования; taskVersions: [{taskVersion, atCycle}] из research.state.
   // Пакет без knowledge — пустая дельта. Первая же недопустимая дельта (или формат новее известного) — исключение.
-  function fold(packets, taskVersions) {
+  function fold(packets, taskVersions, ownerEvidence) {
     const ordered = [...(packets || [])].sort((a, b) => a.cycleId - b.cycleId);
+    const ctx = { packets: new Map(ordered.map((p) => [p.cycleId, p])), ownerEvidence: ownerEvidence || [] };
     const versions = [...(taskVersions || [])].sort((a, b) => a.atCycle - b.atCycle);
     let state = emptyState();
     let vi = 0;
     for (const p of ordered) {
       while (vi < versions.length && versions[vi].atCycle <= p.cycleId) state = applyTaskVersion(state, versions[vi++].taskVersion);
-      if (p.knowledge !== undefined && p.knowledge !== null) state = applyDelta(state, p.knowledge, p.cycleId);
+      if (p.knowledge !== undefined && p.knowledge !== null) state = applyDelta(state, p.knowledge, p.cycleId, ctx);
     }
     while (vi < versions.length) state = applyTaskVersion(state, versions[vi++].taskVersion);
     return state;

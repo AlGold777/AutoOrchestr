@@ -14,9 +14,11 @@ const verdict = (v, c = checks(), extra = {}) => json({ verdict: v, checks: [...
 const TWO = ['GPT', 'Claude'];
 
 const work2 = { schemaVersion: 1, origin: 'user', run: { policy: 'manual' }, steps: [{ ref: 'r1', kind: 'round', models: [{ name: 'GPT' }, { name: 'DeepSeek' }] }] };
-const kn = (claim) => ({ bases: [{ id: 'b1', kind: 'EXPERT_CONFIRMATION', ref: { cycleId: 1, step: 1, model: 'GPT' }, provenance: { model: 'GPT', role: 'work' } }], claims: [{ id: 'k1', rev: 1, statement: claim, status: 'SUPPORTED', basisRefs: ['b1'] }] });
+// F1: SUPPORTED выставляется только по циклу verify (3): при VERIFY утверждение — кандидат, после проверки аналитик ссылается на цикл проверки.
+const sup = (claim) => ({ bases: [{ id: 'b2', kind: 'REPRODUCIBLE_CHECK', ref: { cycleId: 3, step: 1, model: 'Qwen' }, provenance: { model: 'Qwen', role: 'verify' } }], claims: [{ id: 'k1', rev: 2, statement: claim, status: 'SUPPORTED', basisRefs: ['b2'] }] });
+const kn = (claim) => ({ claims: [{ id: 'k1', rev: 1, statement: claim, status: 'CANDIDATE', basisRefs: [] }] });
 const verifyDS = json({ action: 'VERIFY', reason: 'SECRET-ANALYST-REASON', refs: ['cycle=1 step=1 model=DeepSeek'], claim: 'x=1', procedure: proc, knowledge: kn('x=1') });
-const completeK = json({ action: 'COMPLETE', reason: 'ok', refs: [REF], verifies: 'k1' });
+const completeK = json({ action: 'COMPLETE', reason: 'ok', refs: [REF], verifies: 'k1', knowledge: sup('x=1') });
 
 test('verifier is a third model: not in refs, not the analyst, not a work answerer; fresh independence; sees only task, claim and procedure', async () => {
   const x = await fixture({ models: ['GPT', 'DeepSeek', 'Qwen'], workSchema: work2, analystAnswers: [verifyDS, completeK], verifierAnswers: [verdict('VERIFIED')] });
@@ -111,13 +113,13 @@ test('budget must cover the check plus the analyst after it, before anything is 
 });
 
 // P6: проверка привязана к утверждению реестра; финал, не совпадающий с проверенным, не получает VERIFIED_SOLUTION.
-const bas = (id, cycleId) => ({ id, kind: 'EXPERT_CONFIRMATION', ref: { cycleId, step: 1, model: 'GPT' }, provenance: { model: 'GPT', role: 'work' } });
-const k1 = { bases: [bas('b1', 1)], claims: [{ id: 'k1', rev: 1, statement: 'x=1', status: 'SUPPORTED', basisRefs: ['b1'] }] };
+const bas = (id, cycleId) => ({ id, kind: 'REPRODUCIBLE_CHECK', ref: { cycleId, step: 1, model: 'Qwen' }, provenance: { model: 'Qwen', role: 'verify' } });
+const k1 = kn('x=1');
 const verifyK = json({ action: 'VERIFY', reason: 'r', refs: ['cycle=1 step=1 model=DeepSeek'], claim: 'x=1', procedure: proc, knowledge: k1 });
 const p6 = (analystAnswers) => fixture({ models: ['GPT', 'DeepSeek', 'Qwen'], workSchema: work2, analystAnswers, verifierAnswers: [verdict('VERIFIED')] });
 
 test('P6: COMPLETE с verifies на проверенное SUPPORTED-утверждение даёт VERIFIED_SOLUTION', async () => {
-  const x = await p6([verifyK, json({ action: 'COMPLETE', reason: 'ok', refs: [REF], verifies: 'k1' })]);
+  const x = await p6([verifyK, completeK]);
   const r = await x.runner.start({ task: 'Solve it', maxCalls: 12 });
   assert.equal(r.state.finalStatus, 'VERIFIED_SOLUTION');
 });
@@ -131,7 +133,7 @@ test('P6: проверка без привязки к утверждению н�
 });
 
 test('P6: финал с иным содержанием (утверждение пересмотрено после проверки) не получает VERIFIED_SOLUTION', async () => {
-  const revised = { bases: [bas('b2', 4)], claims: [{ id: 'k1', rev: 2, statement: 'x=2', status: 'SUPPORTED', basisRefs: ['b2'] }] };
+  const revised = { bases: [bas('b2', 3)], claims: [{ id: 'k1', rev: 2, statement: 'x=2', status: 'SUPPORTED', basisRefs: ['b2'] }] };
   const x = await p6([verifyK, json({ action: 'COMPLETE', reason: 'ok', refs: [REF], verifies: 'k1', knowledge: revised })]);
   const r = await x.runner.start({ task: 'Solve it', maxCalls: 12 });
   assert.equal(r.state.phase, 'PAUSED'); assert.equal(r.state.lastDecision.reason, 'VERIFICATION_MISMATCH');
@@ -172,8 +174,7 @@ test('P6: в отправленный проверяющему запрос по
 });
 
 test('P6: проверка записана с ревизией утверждения и стандартом; новая ревизия с тем же текстом допустима', async () => {
-  const rev2 = { bases: [{ id: 'b2', kind: 'REPRODUCIBLE_CHECK', ref: { cycleId: 3, step: 1, model: 'Qwen' }, provenance: { model: 'Qwen', role: 'verify' } }],
-    claims: [{ id: 'k1', rev: 2, statement: 'x=1', status: 'SUPPORTED', basisRefs: ['b1', 'b2'] }] };
+  const rev2 = sup('x=1');
   const { r, rec } = await run6([verifyDS, json({ action: 'COMPLETE', reason: 'ok', refs: [REF], verifies: 'k1', knowledge: rev2 })]);
   assert.equal(rec.claimRef, 'k1@1'); assert.equal(rec.standard, 'E1');
   assert.equal(r.state.finalStatus, 'VERIFIED_SOLUTION');

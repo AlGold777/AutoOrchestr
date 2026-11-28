@@ -160,9 +160,10 @@ const delta1 = { bases: [basis('b1', 1, 'MODEL_ANSWER')],
   claims: [{ id: 'k1', rev: 1, statement: 'граница X равна 5', status: 'CANDIDATE', basisRefs: ['b1'] }] };
 
 test('P4: знания накапливаются, видны следующим циклам и пересматриваются с основанием', async () => {
-  const delta2 = { bases: [basis('b2', 3, 'EXPERT_CONFIRMATION')],
+  // F1: ответ участника (даже заявленный как EXPERT_CONFIRMATION) не подтверждён журналом — выше DISPUTED статус не поднимается.
+  const delta2 = { bases: [basis('b2', 3, 'MODEL_ANSWER')],
     obligations: [{ id: 'o1', rev: 2, status: 'CLOSED', closeBasisRefs: ['b2'] }],
-    claims: [{ id: 'k1', rev: 2, statement: 'граница X равна 5', status: 'SUPPORTED', basisRefs: ['b2'] }] };
+    claims: [{ id: 'k1', rev: 2, statement: 'граница X равна 5', status: 'DISPUTED', basisRefs: ['b2'] }] };
   const x = await fixture({ analystAnswers: [
     json({ action: 'CONTINUE', reason: 'уточнить', refs: [REF], knowledge: delta1 }),
     json({ action: 'COMPLETE', reason: 'готово', refs: ['cycle=3 step=1 model=GPT'], knowledge: delta2 })
@@ -178,7 +179,7 @@ test('P4: знания накапливаются, видны следующим
   const K = require('../disput/thecycle/knowledge.js');
   const packets = [await x.store.getPacket(r.researchId, 2), await x.store.getPacket(r.researchId, 4)];
   const s = K.fold(packets);
-  assert.equal(s.obligations.o1.status, 'CLOSED'); assert.equal(s.claims.k1.status, 'SUPPORTED'); assert.deepEqual(s.claims.k1.basisRefs, ['b1', 'b2']);
+  assert.equal(s.obligations.o1.status, 'CLOSED'); assert.equal(s.claims.k1.status, 'DISPUTED'); assert.deepEqual(s.claims.k1.basisRefs, ['b1', 'b2']);
   assert.equal(packets[0].knowledgeRejected, undefined);
 });
 
@@ -191,11 +192,13 @@ test('P4: завершение с открытым обязательством 
 });
 
 test('P4: завершение на основании отклонённой дельты невозможно', async () => {
-  const bad = { bases: [basis('b1', 1, 'MODEL_ANSWER')], claims: [{ id: 'k1', rev: 1, statement: 'всё доказано', status: 'SUPPORTED', basisRefs: ['b1'] }] };
-  const x = await fixture({ analystAnswers: [json({ action: 'COMPLETE', reason: 'готово', refs: [REF], knowledge: bad })] });
+  // F1: смена статуса существующего утверждения на SUPPORTED по ответу участника отклоняется; новое такое утверждение — CANDIDATE.
+  const first = { bases: [basis('b1', 1, 'MODEL_ANSWER')], claims: [{ id: 'k1', rev: 1, statement: 'всё доказано', status: 'CANDIDATE', basisRefs: ['b1'] }] };
+  const bad = { bases: [basis('b2', 3, 'MODEL_ANSWER')], claims: [{ id: 'k1', rev: 2, statement: 'всё доказано', status: 'SUPPORTED', basisRefs: ['b2'] }] };
+  const x = await fixture({ analystAnswers: [json({ action: 'CONTINUE', reason: 'ещё', refs: [REF], knowledge: first }), json({ action: 'COMPLETE', reason: 'готово', refs: [REF], knowledge: bad })] });
   const r = await x.runner.start({ task: 'Solve it', maxCalls: 10 });
   assert.equal(r.state.phase, 'PAUSED'); assert.equal(r.state.lastDecision.reason, 'KNOWLEDGE_REJECTED');
-  const p = await x.store.getPacket(r.researchId, 2);
+  const p = await x.store.getPacket(r.researchId, 4);
   assert.equal(p.knowledge, undefined); assert.equal(p.knowledgeRejected.code, 'KNOWLEDGE_WEAK_BASIS');
 });
 
