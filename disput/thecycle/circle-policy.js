@@ -236,7 +236,7 @@ const SCHEMA_MAX=65536;
 // изменение знаний — наблюдаемый сигнал, не доказательство продвижения.
 const STAGNATION_LIMIT=3;
 const knowledgeSig=s=>JSON.stringify([Object.values(s.claims).map(c=>c.id+'|'+c.status+'|'+c.statement).sort(),
- Object.values(s.obligations).map(o=>o.id+'|'+o.status).sort(),Object.keys(s.bases).sort(),
+ Object.values(s.obligations).map(o=>o.id+'|'+o.status).sort(), // F4: id оснований в подпись не входят
  Object.values(s.contradictions||{}).map(c=>c.id+'|'+c.status).sort(),s.taskVersion]);
 const schemaKey=schema=>{const c=copy(schema);if(isObj(c.run))delete c.run.policy;return JSON.stringify(c);};
 // extra = {cycleId,delta} — дельта текущего, ещё не записанного решения. Возвращает null, если знания недоступны.

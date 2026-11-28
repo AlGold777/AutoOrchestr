@@ -277,3 +277,12 @@ test('F3: CONTINUE без знаний стагнирует и держит ре
   const r2 = await y.runner.start({ task: 'Solve it', maxCalls: 40 });
   assert.equal(r2.state.lastDecision.reason, 'STAGNATION');
 });
+
+// F4: новые id оснований сами по себе не продвижение.
+test('F4: циклы, добавляющие только новые основания, стагнируют', async () => {
+  const mk = (n) => json({ action: 'CONTINUE', reason: 'ещё', refs: [REF], knowledge: { bases: [{ id: 'b' + n, kind: 'MODEL_ANSWER', ref: { cycleId: 1, runId: 'r1', eventId: 'e' }, provenance: { model: 'M', role: 'work' } }] } });
+  const x = await fixture({ analystAnswers: Array.from({ length: 30 }, (_, i) => mk(i)) });
+  const r = await x.runner.start({ task: 'Solve it', maxCalls: 40 });
+  assert.equal(r.state.phase, 'PAUSED'); assert.equal(r.state.lastDecision.reason, 'STAGNATION');
+  assert.ok(r.state.budget.usedCalls < 12, 'usedCalls ' + r.state.budget.usedCalls);
+});
