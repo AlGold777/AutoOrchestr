@@ -529,6 +529,7 @@ async function drive({id,store,controller,observedGate,loadPipeline,schema,sessi
    if(mode==='close'){
     await controller.stop(id);
     if(inFlight)await record(await controller.closeStopped(id));
+    else if(state.phase==='PAUSED'&&state.lastDecision?.reason==='PARTIAL_COMPLETE')await record(await controller.closePartial(id));
     else await controller.releaseSettled(id);
     // The closed research gets its own verified copy. It stays closed when the copy fails; the result says so.
     let closeCopy;

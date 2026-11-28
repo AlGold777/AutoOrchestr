@@ -369,6 +369,22 @@
       return token === null;
     }
 
+    // F5: пауза PARTIAL_COMPLETE закрывается только владельцем: прогон завершается с лучшим результатом (PARTIAL).
+    async function closePartial(researchId) {
+      if (!str(researchId)) throw fail('INVALID_RESEARCH');
+      if (busy) return { outcome: 'BUSY' };
+      busy = true;
+      try {
+        const state = await safeState(researchId);
+        if (state.phase !== 'PAUSED' || state.activeRunId || state.lastDecision?.reason !== 'PARTIAL_COMPLETE') throw fail('CLOSE_NOT_ALLOWED');
+        const fence = await owned(researchId);
+        const next = await store.decide(fence, { expectedVersion: state.stateVersion, action: 'COMPLETE', reason: 'OWNER_CLOSED_PARTIAL',
+          finalStatus: 'PARTIAL', ...(state.lastDecision.detail ? { detail: state.lastDecision.detail } : {}) });
+        await releaseIfSettled(next);
+        return result(next, 'COMPLETED', { reason: 'OWNER_CLOSED_PARTIAL' });
+      } finally { busy = false; }
+    }
+
     // Recovery takeover is explicit. It fences the former writer, never
     // resends a request. A new controller with a distinct ownerId is required
     // to take over a crashed instance. C04 must verify provider quiescence.
@@ -428,7 +444,7 @@
     }
 
     return Object.freeze({ tick, stop, resume, takeOver, claim, reconcile, abandonUnknown, suspend, resumeRun, raiseBudget,
-      closeStopped, releaseSettled, ownerId });
+      closeStopped, closePartial, releaseSettled, ownerId });
   }
 
   const api = Object.freeze({ createController, fixedPolicy, isCycleSettled, ControllerError });

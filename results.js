@@ -8973,7 +8973,9 @@ document.addEventListener('click', (event) => {
             showCircleStatus(result.activeElsewhere ? 'Circle: исследование идёт в другой вкладке.' : circleSummary(result));
             for (const id of ['circle-abandon-unknown', 'circle-close']) {
                 const button = document.getElementById(id);
-                if (button) button.hidden = Boolean(result.activeElsewhere) || !(result.unknown || result.pauseReason === 'UNKNOWN_DISPATCH_AFTER_RELOAD' || result.outcomes?.at(-1)?.reason === 'UNKNOWN_DISPATCH_AFTER_RELOAD');
+                const unknown = result.unknown || result.pauseReason === 'UNKNOWN_DISPATCH_AFTER_RELOAD' || result.outcomes?.at(-1)?.reason === 'UNKNOWN_DISPATCH_AFTER_RELOAD';
+                // PARTIAL_COMPLETE: аналитик счёл работу законченной без доказанной проверки; владелец закрывает с лучшим результатом.
+                if (button) button.hidden = Boolean(result.activeElsewhere) || !(unknown || (id === 'circle-close' && result.pauseReason === 'PARTIAL_COMPLETE'));
             }
         };
         // Saved researches: Status, Resume, Abandon and Close act on the selected one (newest by default).

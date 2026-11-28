@@ -416,7 +416,8 @@ function createPolicy({registry,models=null,validateSchema=null,estimateCalls=nu
    }
    if(proven)
     return {action:'COMPLETE',reason:'ANALYST_COMPLETE',finalStatus:'VERIFIED_SOLUTION',verificationRecord:true,detail};
-   return {action:'COMPLETE',reason:'ANALYST_COMPLETE',finalStatus:'PARTIAL',detail};
+   // F5: COMPLETE без доказанной проверки не закрывает прогон: пауза с лучшим результатом, закрывает только владелец.
+   return stop('PARTIAL_COMPLETE');
   }
   if(d.action==='WAIT_OWNER'){if(d.question)detail.question=d.question;return {action:'PAUSE',reason:'WAIT_OWNER',detail};}
   if(d.action==='CHANGE_STRATEGY'){

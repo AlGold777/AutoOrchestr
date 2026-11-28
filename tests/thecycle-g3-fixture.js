@@ -8,7 +8,7 @@ const { createBasicAdapter } = require('../disput/thecycle/basic-adapter.js');
 const { createController } = require('../disput/thecycle/controller.js');
 const context = require('../disput/thecycle/circle-context.js');
 const policyApi = require('../disput/thecycle/circle-policy.js');
-const { createCircleRunner } = require('../disput/thecycle/circle-runtime.js');
+const { createCircleRunner } = require('./thecycle-legacy-runner.js');
 const { createBackupGate } = require('../disput/thecycle/backup-gate.js');
 installKeyRange();
 const clone = (v) => JSON.parse(JSON.stringify(v));
