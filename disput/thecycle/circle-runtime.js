@@ -186,6 +186,17 @@ function createCircleRunner({bridge,storage=root.chrome?.storage?.local,
      const errors=(p.decision.detail?.errors||[]).map(e=>'- '+String(e)).join('\n').slice(0,2000);
      return '\n\n[CIRCLE: предыдущий ответ отклонён, код DECISION_FORMAT_INVALID. Исправь формат ответа по причинам ниже; смысл задания не меняется]\n'+errors+'\n[END OF REFUSAL]';
     };
+    // The analyst sees why the last knowledge delta was refused (code and reason, the claim id is in the reason); otherwise it may repeat it.
+    const knowledgeRefusalBlock=async state=>{
+     for(let n=state.lastCommittedPacket;n>=1;n--){
+      const p=await store.getPacket(state.researchId,n);
+      if(roleOfRef(p?.pipelineRef)!=='analyst')continue;
+      const rej=p.knowledgeRejected;
+      if(!rej)return '';
+      return '\n\n[CIRCLE: дельта знаний отклонена в цикле '+n+' — не повторяй её без нового основания]\n'+String(rej.code).slice(0,60)+': '+(String(rej.message||'').length>300?String(rej.message).slice(0,300)+' […обрезано]':String(rej.message||''))+'\n[END OF KNOWLEDGE REFUSAL]';
+     }
+     return '';
+    };
     const controller=controllerApi.createController({
      store,makeAdapter,loadPipeline,
      policy:policyApi?policyApi.createPolicy({registry,models,validateSchema:probe.validate,estimateCalls:probe.estimateCalls,
@@ -228,7 +239,7 @@ function createCircleRunner({bridge,storage=root.chrome?.storage?.local,
         // P4: the accumulated knowledge is part of the prompt. Neither the template nor the knowledge is cut silently:
         // the knowledge gets at most 40% of the room (the manifest says what is omitted), the summary the rest and is marked when shortened.
         // A long summary no longer ends in a dead pause (ARCH-001): the full text stays on record and in the references.
-        const refusal=await refusalBlock(state,'analyst');
+        const refusal=(await refusalBlock(state,'analyst'))+(await knowledgeRefusalBlock(state));
         const room=Math.floor(maxPromptChars*0.8)-policyApi.buildAnalystTask({...parts,summary:''}).length-refusal.length;
         const K=root.TheCycleKnowledge||(typeof require==='function'?require('./knowledge.js'):null);
         let knowledge='',kManifest=null;
