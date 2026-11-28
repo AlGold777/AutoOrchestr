@@ -123,3 +123,8 @@ test('F-parse: непарсящийся внешний объект с action �
   assert.equal(parseDecision('```json\n' + good + '\n```', ctx).ok, true);
   assert.equal(parseDecision('Вот решение: ' + good + ' конец', ctx).ok, true);
 });
+
+test('F1: ANALYST_PROMPT знает правило сильного основания', () => {
+  assert.match(ANALYST_PROMPT, /именно этого утверждения/);
+  assert.match(ANALYST_PROMPT, /не выше DISPUTED/);
+});

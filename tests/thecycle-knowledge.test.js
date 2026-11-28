@@ -6,7 +6,7 @@ const K = require('../disput/thecycle/knowledge.js');
 const basis = (id, cycle, kind = 'MODEL_ANSWER', extra = {}) => ({ id, kind, ref: { cycleId: cycle, runId: 'r' + cycle, eventId: 'e' }, provenance: { model: 'M', role: 'work' }, ...extra });
 const pk = (cycleId, knowledge) => ({ cycleId, knowledge });
 // Пакет цикла роли verify с записью вердикта: только на такие циклы может ссылаться сильное основание (F1).
-const pkv = (cycleId, knowledge, verdict = 'VERIFIED') => ({ cycleId, pipelineRef: 'p:verify:c' + (cycleId - 1), decision: { detail: { verificationRecord: { verdict } } }, knowledge });
+const pkv = (cycleId, knowledge, verdict = 'VERIFIED', claimRef = 'k1@1', independence = 'FRESH_TAB_OTHER_MODEL') => ({ cycleId, pipelineRef: 'p:verify:c' + (cycleId - 1), decision: { detail: { verificationRecord: { verdict, claimRef, independence } } }, knowledge });
 const code = (fn) => { try { fn(); } catch (e) { return e.code; } return null; };
 
 const c1 = pkv(1, {
@@ -38,7 +38,7 @@ test('ложное опровержение ответом модели даёт
 });
 
 test('реальное опровержение (воспроизводимая проверка) принимается', () => {
-  const real = pkv(2, { bases: [basis('b2', 2, 'REPRODUCIBLE_CHECK')], claims: [{ id: 'k1', rev: 2, statement: 'A верно', status: 'REFUTED', basisRefs: ['b2'] }] });
+  const real = pkv(2, { bases: [basis('b2', 2, 'REPRODUCIBLE_CHECK')], claims: [{ id: 'k1', rev: 2, statement: 'A верно', status: 'REFUTED', basisRefs: ['b2'] }] }, 'CONTRADICTED');
   assert.equal(K.fold([c1, real]).claims.k1.status, 'REFUTED');
 });
 
@@ -101,7 +101,9 @@ test('F1: заявленный kind не делает основание сил�
   // OWNER_EVIDENCE без записи владельца в состоянии — не основание
   const own = pk(2, { bases: [basis('b2', 2, 'OWNER_EVIDENCE', { ref: { cycleId: 1 } })], claims: [{ id: 'k1', rev: 2, statement: 'A верно', status: 'REFUTED', basisRefs: ['b2'] }] });
   assert.equal(code(() => K.fold([c1, own])), 'KNOWLEDGE_WEAK_BASIS');
-  assert.equal(K.fold([c1, own], [], ['b2']).claims.k1.status, 'REFUTED'); // запись владельца
+  // запись владельца про другое утверждение не годится
+  assert.equal(code(() => K.fold([c1, own], [], [{ basisId: 'b2', claimId: 'k9' }])), 'KNOWLEDGE_WEAK_BASIS');
+  assert.equal(K.fold([c1, own], [], [{ basisId: 'b2', claimId: 'k1' }]).claims.k1.status, 'REFUTED'); // запись владельца
   // ссылка на цикл verify с неподходящим вердиктом не годится
   const insufficient = pkv(2, { bases: [basis('b2', 2, 'REPRODUCIBLE_CHECK')], claims: [{ id: 'k1', rev: 2, statement: 'A верно', status: 'REFUTED', basisRefs: ['b2'] }] }, 'INSUFFICIENT');
   assert.equal(code(() => K.fold([c1, insufficient])), 'KNOWLEDGE_WEAK_BASIS');
@@ -135,4 +137,19 @@ test('F9: длинный текст режется с меткой и счита
   const tight = K.projection(s, 330);
   assert.match(tight.text, /обязательство/); assert.match(tight.text, /противоречие/);
   assert.doesNotMatch(tight.text, /k1 r1/); assert.equal(tight.manifest.omitted, 1);
+});
+
+test('F1+: основание привязано к утверждению, направлению и независимости', () => {
+  const bs = (st) => ({ bases: [basis('b2', 2, 'REPRODUCIBLE_CHECK')], claims: [{ id: 'k1', rev: 2, statement: 'A верно', status: st, basisRefs: ['b2'] }] });
+  // проверка другого утверждения не обосновывает это
+  assert.equal(code(() => K.fold([c1, pkv(2, bs('REFUTED'), 'CONTRADICTED', 'k2@1')])), 'KNOWLEDGE_WEAK_BASIS');
+  // подтверждающий вердикт не годится для REFUTED, опровергающий — для SUPPORTED
+  assert.equal(code(() => K.fold([c1, pkv(2, bs('REFUTED'), 'VERIFIED')])), 'KNOWLEDGE_WEAK_BASIS');
+  const c0 = pk(1, { claims: [{ id: 'k1', rev: 1, statement: 'A верно', status: 'CANDIDATE', basisRefs: [] }] });
+  assert.equal(code(() => K.fold([c0, pkv(2, bs('SUPPORTED'), 'CONTRADICTED')])), 'KNOWLEDGE_WEAK_BASIS');
+  assert.equal(K.fold([c0, pkv(2, bs('SUPPORTED'), 'VERIFIED')]).claims.k1.status, 'SUPPORTED');
+  // независимость не доказана
+  assert.equal(code(() => K.fold([c0, pkv(2, bs('SUPPORTED'), 'VERIFIED', 'k1@1', 'UNPROVEN')])), 'KNOWLEDGE_WEAK_BASIS');
+  // запись без claimRef не привязана ни к чему
+  assert.equal(code(() => K.fold([c0, pkv(2, bs('SUPPORTED'), 'VERIFIED', null)])), 'KNOWLEDGE_WEAK_BASIS');
 });

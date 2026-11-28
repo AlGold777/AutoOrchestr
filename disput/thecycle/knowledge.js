@@ -33,16 +33,21 @@
   }
 
   // Применяет одну дельту цикла cycleId к состоянию. Возвращает новое состояние; при ошибке состояние не меняется.
-  // ctx = {packets: Map cycleId -> пакет, ownerEvidence: [id оснований, записанных владельцем]}. Без ctx сильных оснований нет.
+  // ctx = {packets: Map cycleId -> пакет, ownerEvidence: [{basisId, claimId} — основания, записанные владельцем для утверждения]}. Без ctx сильных оснований нет.
   // Сила основания определяется журналом, а не словами аналитика: kind/provenance — только заявка.
   const VERIFY_REF = /:verify:c\d+$/;
-  const GOOD_VERDICT = { SUPPORTED: ['VERIFIED', 'PASS'], REFUTED: ['VERIFIED', 'PASS', 'CONTRADICTED'] };
-  function groundedStrong(b, ctx, target) {
-    if (!b || b.partial || !STRONG_KIND.includes(b.kind)) return false;
-    if (b.kind === 'OWNER_EVIDENCE') return (ctx?.ownerEvidence || []).includes(b.id);
+  // Направление: SUPPORTED подтверждает вердикт VERIFIED/PASS, REFUTED — опровергающий CONTRADICTED/FAIL.
+  const GOOD_VERDICT = { SUPPORTED: ['VERIFIED', 'PASS'], REFUTED: ['CONTRADICTED', 'FAIL'] };
+  // claim = {id, rev} — утверждение до этой дельты (rev может быть null у нового). Основание засчитывается, только если проверялось именно оно.
+  function groundedStrong(b, ctx, target, claim) {
+    if (!b || b.partial || !STRONG_KIND.includes(b.kind) || !claim) return false;
+    if (b.kind === 'OWNER_EVIDENCE') return (ctx?.ownerEvidence || []).some((e) => e && typeof e === 'object' && (e.basisId || e.id) === b.id && e.claimId === claim.id);
     const pk = ctx?.packets?.get(b.ref.cycleId);
     const rec = pk?.decision?.detail?.verificationRecord;
-    return !!rec && VERIFY_REF.test(pk.pipelineRef || '') && (GOOD_VERDICT[target] || GOOD_VERDICT.SUPPORTED).includes(rec.verdict);
+    if (!rec || !VERIFY_REF.test(pk.pipelineRef || '') || !(GOOD_VERDICT[target] || []).includes(rec.verdict)) return false;
+    if (!rec.independence || rec.independence === 'UNPROVEN') return false;
+    const m = /^(.+)@(\d+)$/.exec(rec.claimRef || '');
+    return !!m && m[1] === claim.id && (claim.rev == null || Number(m[2]) >= claim.rev);
   }
   const normStatement = (v) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
 
@@ -59,7 +64,7 @@
       s.bases[b.id] = { ...copy(b), partial: b.partial === true, cycleId };
     }
     const basisOk = (list) => Array.isArray(list) && list.every((id) => s.bases[id]);
-    const strong = (list, target) => list.some((id) => groundedStrong(s.bases[id], ctx, target));
+    const strong = (list, target, claim) => list.some((id) => groundedStrong(s.bases[id], ctx, target, claim));
 
     for (const o of delta.obligations || []) {
       if (!isObj(o) || !str(o.id) || !OBLIGATION_STATUS.includes(o.status)) throw fail('KNOWLEDGE_SHAPE_INVALID', 'obligation');
@@ -95,7 +100,7 @@
       const fresh0 = own.filter((id) => s.bases[id].cycleId === cycleId);
       // F2: изменённый текст без свежего подтверждённого сильного основания — снова кандидат.
       const textChanged = !!old && normStatement(old.statement) !== normStatement(c.statement);
-      const freshStrong = ['SUPPORTED', 'REFUTED'].includes(c.status) && strong(fresh0, c.status);
+      const freshStrong = ['SUPPORTED', 'REFUTED'].includes(c.status) && strong(fresh0, c.status, { id: c.id, rev: old ? old.rev : null });
       if (textChanged && !freshStrong) { status = 'CANDIDATE'; downgrade = 'STATEMENT_CHANGED'; }
       const statusChanged = old ? old.status !== status : status !== 'CANDIDATE';
       if (downgrade) { /* сброс по изменению текста не требует основания */ }
@@ -105,7 +110,7 @@
         // Основания, уже учтённые в прошлой ревизии, смену статуса не обосновывают.
         const fresh = own.filter((id) => s.bases[id].cycleId === cycleId);
         if (old && fresh.length < 1) throw fail('KNOWLEDGE_NO_BASIS', 'нет нового основания ' + c.id);
-        if (['SUPPORTED', 'REFUTED'].includes(c.status) && !strong(fresh.length ? fresh : own, c.status)) {
+        if (['SUPPORTED', 'REFUTED'].includes(c.status) && !strong(fresh.length ? fresh : own, c.status, { id: c.id, rev: old ? old.rev : null })) {
           // F1: сильным считается только основание, подтверждённое журналом (цикл verify с вердиктом или запись владельца).
           if (old) throw fail('KNOWLEDGE_WEAK_BASIS', c.id + ': основание не подтверждено журналом; ответ модели даёт только DISPUTED');
           status = 'CANDIDATE'; downgrade = 'KNOWLEDGE_WEAK_BASIS'; // новое утверждение без подтверждённого основания — кандидат
