@@ -120,3 +120,19 @@ test('F2: изменённый текст без свежего подтверж
   const fresh = pkv(2, { bases: [basis('b2', 2, 'REPRODUCIBLE_CHECK')], claims: [{ id: 'k1', rev: 2, statement: 'новое', status: 'SUPPORTED', basisRefs: ['b2'] }] });
   assert.equal(K.fold([c1, fresh]).claims.k1.status, 'SUPPORTED');
 });
+
+test('F9: длинный текст режется с меткой и считается в манифесте; противоречия и обязательства идут раньше утверждений', () => {
+  const K = require('../disput/thecycle/knowledge.js');
+  const s = K.emptyState();
+  s.claims.k1 = { id: 'k1', rev: 1, status: 'CANDIDATE', statement: 'Я'.repeat(500), basisRefs: [] };
+  s.contradictions.d1 = { id: 'd1', status: 'OPEN', statement: 'противоречие' };
+  s.obligations.o1 = { id: 'o1', rev: 1, status: 'OPEN', statement: 'обязательство' };
+  const full = K.projection(s, 5000);
+  assert.match(full.text, /…\[обрезано\]/);
+  assert.equal(full.manifest.truncated, 1);
+  assert.ok(full.text.indexOf('обязательство') < full.text.indexOf('противоречие') && full.text.indexOf('противоречие') < full.text.indexOf('k1 r1'));
+  // места мало: утверждение не влезает, противоречие и обязательство остаются
+  const tight = K.projection(s, 330);
+  assert.match(tight.text, /обязательство/); assert.match(tight.text, /противоречие/);
+  assert.doesNotMatch(tight.text, /k1 r1/); assert.equal(tight.manifest.omitted, 1);
+});
