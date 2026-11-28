@@ -254,7 +254,11 @@ async function dynamics({store,state,role,extra=null,stagnationLimit=STAGNATION_
    const list=packets.slice(0,n).filter(Boolean).filter(p=>!(extra&&p.cycleId===extra.cycleId));
    if(extra&&n>=extra.cycleId)list.push({cycleId:extra.cycleId,knowledge:{knowledgeFormat:K.FORMAT,...extra.delta}});
    v=knowledgeSig(K.fold(list,state.taskVersions));
-  }catch(_){v=null;}
+  }catch(_){
+   // Отклоняемая дельта текущего цикла в состояние не попадает: считаем состояние без неё (F3), а не «неизвестно».
+   if(extra&&n>=extra.cycleId){try{v=knowledgeSig(K.fold(packets.slice(0,n).filter(Boolean).filter(p=>!(extra&&p.cycleId===extra.cycleId)),state.taskVersions));}catch(__){v=null;}}
+   else v=null;
+  }
   sigCache.set(key,v);return v;
  };
  const progressed=n=>{const a=sigAt(n),b=sigAt(n-1);return a!==null&&b!==null&&a!==b;};
@@ -273,7 +277,8 @@ async function dynamics({store,state,role,extra=null,stagnationLimit=STAGNATION_
   history.push({from:from+1,to:i===bounds.length-2?endCycle:to,expected:i?strategies[i-1].expected:null,changed:a!==null&&b!==null&&a!==b});
  }
  let known=null;
- try{known=K.fold(packets.slice(0,upTo).filter(Boolean).filter(p=>!(extra&&p.cycleId===extra.cycleId)).concat(extra?[{cycleId:extra.cycleId,knowledge:{knowledgeFormat:K.FORMAT,...extra.delta}}]:[]),state.taskVersions);}catch(_){}
+ const prior0=packets.slice(0,upTo).filter(Boolean).filter(p=>!(extra&&p.cycleId===extra.cycleId));
+ try{known=K.fold(prior0.concat(extra?[{cycleId:extra.cycleId,knowledge:{knowledgeFormat:K.FORMAT,...extra.delta}}]:[]),state.taskVersions);}catch(_){try{known=K.fold(prior0,state.taskVersions);}catch(__){}}
  const open=known?K.openObligations(known).map(o=>o.id):[];
  const best=known?Object.values(known.claims).filter(c=>c.status==='SUPPORTED'||c.status==='CANDIDATE').map(c=>c.id+' ['+c.status+']'):[];
  return {used:!!known&&(Object.keys(known.claims).length+Object.keys(known.obligations).length>0),streak,analystCycles:prior.length,strategies,history,open,best,sigAt,schemaKey,stagnationLimit,maxStrategyChanges,reserveCalls,
@@ -368,7 +373,7 @@ function createPolicy({registry,models=null,validateSchema=null,estimateCalls=nu
   if(d.action==='CONTINUE'){
    if(exhausted)return {action:'PAUSE',reason:'BUDGET_EXHAUSTED',detail};
    // P5: рациональная остановка. Стагнация и резерв проверяются счётчиками; пауза возобновляема, лучший кандидат и причина — в detail.
-   if(dyn&&dyn.used){
+   if(dyn){ // F3: не зависит от наличия записей в реестре
     const cur=dyn.sigAt(state.lastCommittedPacket),before=dyn.sigAt(state.lastCommittedPacket-1);
     if(cur!==null&&cur===before&&dyn.streak+1>=stagnationLimit)return stop('STAGNATION');
     if(remaining<reserveCalls+2)return stop('BUDGET_RESERVE');

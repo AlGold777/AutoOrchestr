@@ -111,7 +111,8 @@ test('budget must cover a work cycle plus the analyst', async () => {
   // 3 calls: work + analyst CONTINUE, then 1 left: the next work cycle cannot be followed by the analyst
   const x = await fixture({ analystAnswers: [json({ action: 'CONTINUE', reason: 'more', refs: [] })] });
   const r = await x.runner.start({ task: 'Solve it', maxCalls: 3 });
-  assert.equal(x.prompts.length, 2); assert.equal(r.state.phase, 'PAUSED'); assert.equal(r.state.lastDecision.reason, 'BUDGET_INSUFFICIENT_FOR_CYCLE');
+  // F3: резерв на проверку и завершение держится и без знаний, поэтому остановка идёт раньше — по BUDGET_RESERVE.
+  assert.equal(x.prompts.length, 2); assert.equal(r.state.phase, 'PAUSED'); assert.equal(r.state.lastDecision.reason, 'BUDGET_RESERVE');
 });
 
 test('without the policy module Circle keeps the fixed policy (no analyst)', async () => {
@@ -261,4 +262,18 @@ test('P5: новая схема не съедает резерв на прове
   const r = await x.runner.start({ task: 'Solve it', maxCalls: 5 });
   assert.equal(r.state.lastDecision.reason, 'STRATEGY_REJECTED');
   assert.match(r.state.lastDecision.detail.errors[0], /резерв/);
+});
+
+// F3: стагнация и резерв бюджета не зависят от того, завёл ли аналитик знания.
+test('F3: CONTINUE без знаний стагнирует и держит резерв (нулевое состояние тоже не продвигается)', async () => {
+  const cont = json({ action: 'CONTINUE', reason: 'ещё', refs: [REF] });
+  const x = await fixture({ analystAnswers: Array.from({ length: 30 }, () => cont) });
+  const r = await x.runner.start({ task: 'Solve it', maxCalls: 40 });
+  assert.equal(r.state.phase, 'PAUSED'); assert.equal(r.state.lastDecision.reason, 'STAGNATION');
+  assert.ok(r.state.budget.usedCalls < 10, 'остановка раньше исчерпания бюджета: ' + r.state.budget.usedCalls);
+  // отклоняемая дельта тоже не продвигает
+  const rej = json({ action: 'CONTINUE', reason: 'ещё', refs: [REF], knowledge: { claims: [{ id: 'k', rev: 7, statement: 'x', status: 'CANDIDATE', basisRefs: [] }] } });
+  const y = await fixture({ analystAnswers: Array.from({ length: 30 }, () => rej) });
+  const r2 = await y.runner.start({ task: 'Solve it', maxCalls: 40 });
+  assert.equal(r2.state.lastDecision.reason, 'STAGNATION');
 });

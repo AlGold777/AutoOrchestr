@@ -29,6 +29,8 @@ const summarySchema = { schemaVersion: 1, origin: 'user', run: { policy: 'manual
   { ref: 'r1', kind: 'round', models: [{ name: 'GPT' }] }, { ref: 'r2', kind: 'round', input: 'previous', models: [{ name: 'GPT' }] }] };
 const refOf = (cycle, step = 1, model = 'GPT') => 'cycle=' + cycle + ' step=' + step + ' model=' + model;
 const cont = (ref) => json({ action: 'CONTINUE', reason: 'дальше', refs: [ref] });
+// F3: CONTINUE без изменения знаний стагнирует, поэтому каждый цикл аналитика пересматривает одно утверждение (рост знаний ограничен).
+const contK = (ref, cycle) => json({ action: 'CONTINUE', reason: 'дальше', refs: [ref], knowledge: { claims: [{ id: 'k', rev: cycle / 2, statement: 'вывод ' + cycle, status: 'CANDIDATE', basisRefs: [] }] } });
 const complete = (ref) => json({ action: 'COMPLETE', reason: 'готово', refs: [ref] });
 const cycleOf = (runId) => Number(/:cycle:(\d+)$/.exec(runId)[1]);
 
@@ -120,7 +122,7 @@ async function invariants(x, ids, extraUsed = {}) {
 }
 
 test('1. sixty work+analyst cycles: one send per batch, budget = sends, summary context does not grow, packets 1..120 in a row', async () => {
-  const x = await harness({ workSchema: summarySchema, analyst: (ctx) => (ctx.cycle === 120 ? complete(refOf(119, 2)) : cont(refOf(ctx.cycle - 1, 2))) }).init();
+  const x = await harness({ workSchema: summarySchema, analyst: (ctx) => (ctx.cycle === 120 ? complete(refOf(119, 2)) : contK(refOf(ctx.cycle - 1, 2), ctx.cycle)) }).init();
   const r = await x.runner.start({ task: 'Solve it', maxCalls: 200, contextMode: 'latest-summary' });
   assert.equal(r.state.phase, 'COMPLETED'); assert.equal(r.state.finalStatus, 'PARTIAL');
   assert.equal(x.transport.length, 180); assert.equal(r.state.budget.usedCalls, 180);
