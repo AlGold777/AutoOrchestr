@@ -6,7 +6,7 @@ const K = require('../disput/thecycle/knowledge.js');
 const basis = (id, cycle, kind = 'MODEL_ANSWER', extra = {}) => ({ id, kind, ref: { cycleId: cycle, runId: 'r' + cycle, eventId: 'e' }, provenance: { model: 'M', role: 'work' }, ...extra });
 const pk = (cycleId, knowledge) => ({ cycleId, knowledge });
 // Пакет цикла роли verify с записью вердикта: только на такие циклы может ссылаться сильное основание (F1).
-const pkv = (cycleId, knowledge, verdict = 'VERIFIED', claimRef = 'k1@1', independence = 'FRESH_TAB_OTHER_MODEL') => ({ cycleId, pipelineRef: 'p:verify:c' + (cycleId - 1), decision: { detail: { verificationRecord: { verdict, claimRef, independence } } }, knowledge });
+const pkv = (cycleId, knowledge, verdict = 'VERIFIED', claimRef = 'k1@1', independence = 'FRESH_TAB_OTHER_MODEL') => ({ cycleId, pipelineRef: 'p:verify:c' + (cycleId - 1), decision: { detail: { verificationRecord: { verdict, claimRef, independence, claim: knowledge?.claims?.[0]?.statement } } }, knowledge });
 const code = (fn) => { try { fn(); } catch (e) { return e.code; } return null; };
 
 const c1 = pkv(1, {
@@ -152,4 +152,15 @@ test('F1+: основание привязано к утверждению, на
   assert.equal(code(() => K.fold([c0, pkv(2, bs('SUPPORTED'), 'VERIFIED', 'k1@1', 'UNPROVEN')])), 'KNOWLEDGE_WEAK_BASIS');
   // запись без claimRef не привязана ни к чему
   assert.equal(code(() => K.fold([c0, pkv(2, bs('SUPPORTED'), 'VERIFIED', null)])), 'KNOWLEDGE_WEAK_BASIS');
+});
+
+test('F1++: основание не засчитывается, если текст утверждения сменили после проверки', () => {
+  const c0 = pk(1, { claims: [{ id: 'k1', rev: 1, statement: 'A верно', status: 'CANDIDATE', basisRefs: [] }] });
+  const v = (statement) => pkv(2, { bases: [basis('b2', 2, 'REPRODUCIBLE_CHECK')], claims: [{ id: 'k1', rev: 2, statement, status: 'SUPPORTED', basisRefs: ['b2'] }] });
+  const withClaim = (p, claim) => { p.decision.detail.verificationRecord.claim = claim; return p; };
+  // проверен «A верно», а статус ставится под «СОВСЕМ ДРУГОЕ верно»
+  const s1 = K.fold([c0, withClaim(v('СОВСЕМ ДРУГОЕ верно'), 'A верно')]).claims.k1;
+  assert.equal(s1.status, 'CANDIDATE');
+  // тот же текст (с иными пробелами) принимается
+  assert.equal(K.fold([c0, withClaim(v('A  верно'), 'A верно')]).claims.k1.status, 'SUPPORTED');
 });

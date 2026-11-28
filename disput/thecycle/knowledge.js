@@ -47,7 +47,10 @@
     if (!rec || !VERIFY_REF.test(pk.pipelineRef || '') || !(GOOD_VERDICT[target] || []).includes(rec.verdict)) return false;
     if (!rec.independence || rec.independence === 'UNPROVEN') return false;
     const m = /^(.+)@(\d+)$/.exec(rec.claimRef || '');
-    return !!m && m[1] === claim.id && (claim.rev == null || Number(m[2]) >= claim.rev);
+    if (!m || m[1] !== claim.id) return false;
+    // Проверен должен быть именно новый текст: иначе смена statement после проверки обходит F2.
+    if (normStatement(rec.claim) !== normStatement(claim.statement)) return false;
+    return (claim.rev == null || Number(m[2]) >= claim.rev) && (claim.newRev == null || Number(m[2]) <= claim.newRev);
   }
   const normStatement = (v) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
 
@@ -100,7 +103,7 @@
       const fresh0 = own.filter((id) => s.bases[id].cycleId === cycleId);
       // F2: изменённый текст без свежего подтверждённого сильного основания — снова кандидат.
       const textChanged = !!old && normStatement(old.statement) !== normStatement(c.statement);
-      const freshStrong = ['SUPPORTED', 'REFUTED'].includes(c.status) && strong(fresh0, c.status, { id: c.id, rev: old ? old.rev : null });
+      const freshStrong = ['SUPPORTED', 'REFUTED'].includes(c.status) && strong(fresh0, c.status, { id: c.id, rev: old ? old.rev : null, newRev: c.rev, statement: c.statement });
       if (textChanged && !freshStrong) { status = 'CANDIDATE'; downgrade = 'STATEMENT_CHANGED'; }
       const statusChanged = old ? old.status !== status : status !== 'CANDIDATE';
       if (downgrade) { /* сброс по изменению текста не требует основания */ }
@@ -110,7 +113,7 @@
         // Основания, уже учтённые в прошлой ревизии, смену статуса не обосновывают.
         const fresh = own.filter((id) => s.bases[id].cycleId === cycleId);
         if (old && fresh.length < 1) throw fail('KNOWLEDGE_NO_BASIS', 'нет нового основания ' + c.id);
-        if (['SUPPORTED', 'REFUTED'].includes(c.status) && !strong(fresh.length ? fresh : own, c.status, { id: c.id, rev: old ? old.rev : null })) {
+        if (['SUPPORTED', 'REFUTED'].includes(c.status) && !strong(fresh.length ? fresh : own, c.status, { id: c.id, rev: old ? old.rev : null, newRev: c.rev, statement: c.statement })) {
           // F1: сильным считается только основание, подтверждённое журналом (цикл verify с вердиктом или запись владельца).
           if (old) throw fail('KNOWLEDGE_WEAK_BASIS', c.id + ': основание не подтверждено журналом; ответ модели даёт только DISPUTED');
           status = 'CANDIDATE'; downgrade = 'KNOWLEDGE_WEAK_BASIS'; // новое утверждение без подтверждённого основания — кандидат

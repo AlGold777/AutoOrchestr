@@ -137,7 +137,8 @@ test('P6: финал с иным содержанием (утверждение 
   const x = await p6([verifyK, json({ action: 'COMPLETE', reason: 'ok', refs: [REF], verifies: 'k1', knowledge: revised })]);
   const r = await x.runner.start({ task: 'Solve it', maxCalls: 12 });
   assert.equal(r.state.phase, 'PAUSED'); assert.equal(r.state.lastDecision.reason, 'VERIFICATION_MISMATCH');
-  assert.match(r.state.lastDecision.detail.errors[0], /не совпадает с проверенным/);
+  // F1++: пересмотренный текст без проверки этого текста уже в реестре остаётся CANDIDATE, поэтому отказ приходит раньше сверки текста.
+  assert.match(r.state.lastDecision.detail.errors[0], /не совпадает с проверенным|имеет статус CANDIDATE/);
 });
 
 test('P6: verifies допустим только при COMPLETE', () => {

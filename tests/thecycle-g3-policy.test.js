@@ -138,8 +138,10 @@ test('R04/ARCH-001: when even the template does not fit the cycle pauses before 
 });
 
 test('R04: a summary that fits reaches the analyst whole', async () => {
+  // граница считается от фактической длины шаблона аналитика: сводка 3000 + шаблон + запас под схему и знания
+  const fitLimit = Math.ceil((policyApi.ANALYST_PROMPT.length + 3000 + 2000) / 0.8) + 3000;
   const x = await fixture({ workText: 'W'.repeat(3000), analystAnswers: [json({ action: 'COMPLETE', reason: 'ok', refs: [REF] })] });
-  const r = await x.runner.start({ task: 'Solve it', maxCalls: 10, maxPromptChars: 11000 });
+  const r = await x.runner.start({ task: 'Solve it', maxCalls: 10, maxPromptChars: fitLimit });
   assert.equal(r.state.phase, 'COMPLETED');
   const analyst = x.prompts.find(isAnalyst);
   assert.ok(analyst.includes('W'.repeat(3000))); assert.doesNotMatch(analyst, /сводка сокращена/);
