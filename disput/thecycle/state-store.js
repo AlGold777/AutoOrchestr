@@ -571,7 +571,7 @@
         (state.budgetHistory || []).some((change) => change.stateVersion > decision.stateVersion);
     }
 
-    async function decide(token, { expectedVersion, action, pipelineRef, reason, detail, finalStatus, verificationRecord } = {}) {
+    async function decide(token, { expectedVersion, action, pipelineRef, reason, detail, finalStatus, verificationRecord, reevaluate = false } = {}) {
       if (!['CONTINUE', 'PAUSE', 'COMPLETE', 'RESUME'].includes(action)) throw fail('INVALID_DECISION');
       // P3: дельта знаний идёт отдельно от детали решения и записывается в пакет вместе с решением.
       let knowledgeDelta;
@@ -593,7 +593,7 @@
         let resumeTo = 'READY';
         if (action === 'RESUME' && state.lastCommittedPacket !== null) {
           const packet = await request(s.packets.get([state.researchId, state.lastCommittedPacket]));
-          if (packet && awaitsEvaluation(state, packet)) {
+          if (packet && (awaitsEvaluation(state, packet) || (reevaluate === true && packet.decision?.reason === 'DECISION_FORMAT_INVALID'))) {
             if (packet.decision) {
               // The pause stays on record; the same packet is decided again.
               packet.decisionHistory = [...(packet.decisionHistory || []), packet.decision];

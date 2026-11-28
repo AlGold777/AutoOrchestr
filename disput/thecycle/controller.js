@@ -419,8 +419,19 @@
         const fence = await owned(researchId);
         state = await safeState(researchId);
         // The store returns to the saved step: a recorded packet is evaluated again, otherwise a new cycle starts.
+        // F7: после DECISION_FORMAT_INVALID сначала перечитывается сохранённый ответ. Пригоден — решение принимается без нового запроса.
+        let reevaluate = false;
+        if (state.lastDecision?.reason === 'DECISION_FORMAT_INVALID' && state.lastCommittedPacket !== null) {
+          try {
+            const packet = await store.getPacket(researchId, state.lastCommittedPacket);
+            const events = packet ? await store.getEvents(researchId, packet.runId) : [];
+            const report = events.find((row) => row.eventId === packet?.resultEventId)?.payload?.report;
+            const probe = await policy({ state, packet, report, store });
+            reevaluate = !!probe && probe.reason !== 'DECISION_FORMAT_INVALID' && probe.reason !== 'POLICY_ERROR';
+          } catch (_) { reevaluate = false; }
+        }
         let next;
-        try { next = await store.decide(fence, { expectedVersion: state.stateVersion, action: 'RESUME' }); }
+        try { next = await store.decide(fence, { expectedVersion: state.stateVersion, action: 'RESUME', ...(reevaluate ? { reevaluate } : {}) }); }
         catch (error) { await releaseIfSettled(state); throw error; }
         return result(next, 'RESUMED');
       } finally { busy = false; }

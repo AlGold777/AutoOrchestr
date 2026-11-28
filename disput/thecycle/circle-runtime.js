@@ -179,6 +179,13 @@ function createCircleRunner({bridge,storage=root.chrome?.storage?.local,
      const proj=K.projection(await K.load(store,state,state.lastCommittedPacket),Math.floor(maxPromptChars*0.2));
      return proj.text?'\n\n'+proj.text:'';
     };
+    // F7: the repeated paid request after DECISION_FORMAT_INVALID tells the model why the previous answer was refused.
+    const refusalBlock=async(state,role)=>{
+     const p=state.lastCommittedPacket!=null?await store.getPacket(state.researchId,state.lastCommittedPacket):null;
+     if(p?.decision?.reason!=='DECISION_FORMAT_INVALID'||roleOfRef(p.pipelineRef)!==role)return '';
+     const errors=(p.decision.detail?.errors||[]).map(e=>'- '+String(e)).join('\n').slice(0,2000);
+     return '\n\n[CIRCLE: предыдущий ответ отклонён, код DECISION_FORMAT_INVALID. Исправь формат ответа по причинам ниже; смысл задания не меняется]\n'+errors+'\n[END OF REFUSAL]';
+    };
     const controller=controllerApi.createController({
      store,makeAdapter,loadPipeline,
      policy:policyApi?policyApi.createPolicy({registry,models,validateSchema:probe.validate,estimateCalls:probe.estimateCalls,
@@ -189,7 +196,7 @@ function createCircleRunner({bridge,storage=root.chrome?.storage?.local,
         const origin=await store.getPacket(state.researchId,policyApi.cycleOfRef(pipeline.ref));
         const d=origin?.decision?.detail;
         if(d?.action!=='VERIFY'||!d.claim||!Array.isArray(d.procedure))throw Error('CIRCLE_VERIFY_DETAIL_MISSING');
-        const task=policyApi.buildVerifierTask({task:state.task,claim:d.claim,procedure:d.procedure});
+        const task=policyApi.buildVerifierTask({task:state.task,claim:d.claim,procedure:d.procedure})+await refusalBlock(state,'verify');
         await emit("CONTEXT_READY",{cycleId:state.nextCycle,state,contextChars:task.length,context:{role:'verify',cycleId:origin.cycleId}});
         return task;
        }
@@ -221,7 +228,8 @@ function createCircleRunner({bridge,storage=root.chrome?.storage?.local,
         // P4: the accumulated knowledge is part of the prompt. Neither the template nor the knowledge is cut silently:
         // the knowledge gets at most 40% of the room (the manifest says what is omitted), the summary the rest and is marked when shortened.
         // A long summary no longer ends in a dead pause (ARCH-001): the full text stays on record and in the references.
-        const room=Math.floor(maxPromptChars*0.8)-policyApi.buildAnalystTask({...parts,summary:''}).length;
+        const refusal=await refusalBlock(state,'analyst');
+        const room=Math.floor(maxPromptChars*0.8)-policyApi.buildAnalystTask({...parts,summary:''}).length-refusal.length;
         const K=root.TheCycleKnowledge||(typeof require==='function'?require('./knowledge.js'):null);
         let knowledge='',kManifest=null;
         if(K){
@@ -238,7 +246,7 @@ function createCircleRunner({bridge,storage=root.chrome?.storage?.local,
          truncated={from:summary.length,to:left-120+mark.length};
          summary=summary.slice(0,left-120)+mark;
         }
-        const task=policyApi.buildAnalystTask({...parts,summary,knowledge});
+        const task=policyApi.buildAnalystTask({...parts,summary,knowledge})+refusal;
         await emit("CONTEXT_READY",{cycleId:state.nextCycle,state,contextChars:task.length,context:{role:'analyst',cycleId:packet.cycleId,knowledge:kManifest,summaryTruncated:truncated}});
         return task;
        }

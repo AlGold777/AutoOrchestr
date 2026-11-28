@@ -16,7 +16,7 @@ const json = (o) => JSON.stringify(o);
 const isAnalyst = (t) => t.includes('Ты управляешь исследованием');
 const isVerifier = (t) => t.includes('Ты независимый проверяющий');
 
-async function fixture({ models = ['GPT'], analystAnswers = [], verifierAnswers = [], workSchema = null, noJournal = false, verifierJournalSuffix = '' } = {}) {
+async function fixture({ models = ['GPT'], analystAnswers = [], verifierAnswers = [], workSchema = null, policyOverride = null, noJournal = false, verifierJournalSuffix = '' } = {}) {
   const indexedDB = createFakeIndexedDB();
   const store = await createStateStore({ indexedDB });
   const values = new Map(), sent = [], metadata = new Map(), begins = []; let seq = 0, backups = 0, work = 0;
@@ -46,7 +46,7 @@ async function fixture({ models = ['GPT'], analystAnswers = [], verifierAnswers 
     async put(id, rev, v) { if ((metadata.get(id)?.revision || 0) !== rev) return false; metadata.set(id, clone(v)); return true; } },
     backup: { async save(key, { requiredCommitId }) { backups++; return { key, verified: true, packetCommitId: requiredCommitId }; } } });
   const runner = createCircleRunner({ bridge, storage, activeStore: { async createActiveStateStore() { return { store, database: 'test', close() {} }; } },
-    controllerApi: { createController }, adapterApi: { createBasicAdapter }, contextApi: context, policyApi,
+    controllerApi: { createController }, adapterApi: { createBasicAdapter }, contextApi: context, policyApi: policyOverride || policyApi,
     createBackup: async () => ({ gate, close() {} }), uuid: () => String(++seq) });
   return { runner, store, indexedDB, sent, begins };
 }
