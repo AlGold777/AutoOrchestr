@@ -184,3 +184,13 @@ test('P6: утверждение зарегистрировано только �
   assert.equal(r.state.phase, 'PAUSED'); assert.equal(r.state.lastDecision.reason, 'VERIFICATION_MISMATCH');
   assert.match(r.state.lastDecision.detail.errors.join(' '), /не привязана к утверждению реестра/);
 });
+
+test('N1: участники с id, отличным от имени модели: автор работы не выбирается независимым проверяющим', async () => {
+  const workId = { schemaVersion: 1, origin: 'user', run: { policy: 'manual' }, steps: [{ ref: 'r1', kind: 'round', models: [{ id: 'g1', name: 'GPT' }, { id: 'q1', name: 'Qwen' }] }] };
+  const x = await fixture({ models: ['GPT', 'Qwen', 'DeepSeek'], workSchema: workId, analystAnswers: [verify, complete], verifierAnswers: [verdict('VERIFIED')] });
+  const r = await x.runner.start({ task: 'Solve it', maxCalls: 12 });
+  const v = x.sent.filter((s) => isVerifier(s.text));
+  assert.equal(v.length, 1); assert.equal(v[0].model, 'DeepSeek'); // Qwen отвечал в работе
+  const rec = (await x.store.getPacket(r.researchId, 3)).decision.detail.verificationRecord;
+  assert.equal(rec.verifierModel, 'DeepSeek');
+});

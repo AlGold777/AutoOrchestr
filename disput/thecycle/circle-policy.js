@@ -171,7 +171,7 @@ function summaryFromAnswers(answers,cycleId,mode,stepCount){
  return rowsText(rows,cycleId);
 }
 
-const answeredModels=r=>{const out=[];for(const step of r?.steps||[])for(const [name,v] of Object.entries(step.outcome||{}))if(v?.ok===true&&typeof v.text==='string'&&v.text.trim())out.push(name);return out;};
+const answeredModels=r=>{const out=[];for(const step of r?.steps||[])for(const [name,v] of Object.entries(step.outcome||{}))if(v?.ok===true&&typeof v.text==='string'&&v.text.trim())out.push(v.model||name);return out;};
 async function packetReport(store,state,p){if(!p)return null;const events=await store.getEvents(state.researchId,p.runId);return events.find(e=>e.eventId===p.resultEventId)?.payload?.report||null;}
 const normText=t=>String(t==null?'':t).replace(/\s+/g,' ').trim();
 const analystAnswer=report=>{
@@ -451,7 +451,8 @@ function createPolicy({registry,models=null,validateSchema=null,estimateCalls=nu
    if(remaining<2)return {action:'PAUSE',reason:'BUDGET_INSUFFICIENT_FOR_VERIFY',detail};
    if(!Array.isArray(models)||!models.length)return {action:'PAUSE',reason:'PIPELINE_UNAVAILABLE',detail};
    // Independent verifier: a selected model that is neither an author of the refs, nor the analyst, nor an answerer of any work cycle.
-   const answered=r=>{const out=[];for(const step of r?.steps||[])for(const [name,v] of Object.entries(step.outcome||{}))if(v?.ok===true&&typeof v.text==='string'&&v.text.trim())out.push(name);return out;};
+   // Идентичность одна везде: имя модели (ключ исхода — id участника).
+   const answered=answeredModels;
    const analystModels=answered(report);
    const excluded=new Set([...modelsOfRefs(d.refs),...analystModels]);
    for(let n=1;n<=state.lastCommittedPacket;n++){
