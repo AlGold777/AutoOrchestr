@@ -20,9 +20,11 @@ test('следующий запрос аналитика несёт отказ �
   assert.match(analysts[2].text.split('дельта знаний отклонена')[1], /k1/);
 });
 
-test('при нехватке места блок сокращается с меткой, а не пропадает', async () => {
+test('блок отказа входит в лимит знаков и присутствует без условий', async () => {
   const x = await fixture({ analystAnswers: [cont(first), cont(bad), cont(undefined)] });
-  await x.runner.start({ task: 'Solve it', maxCalls: 12, maxPromptChars: 9000 });
+  await x.runner.start({ task: 'Solve it', maxCalls: 12, maxPromptChars: 16000 });
   const analysts = x.sent.filter((s) => isAnalyst(s.text));
-  if (analysts.length >= 3) assert.match(analysts[2].text, /KNOWLEDGE_WEAK_BASIS/);
+  assert.ok(analysts.length >= 3, 'аналитик должен сделать третий запрос: ' + analysts.length);
+  assert.ok(analysts[2].text.length <= 16000);
+  assert.match(analysts[2].text, /KNOWLEDGE_WEAK_BASIS: k1:/);
 });
