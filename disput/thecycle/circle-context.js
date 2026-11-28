@@ -95,16 +95,17 @@ async function buildTask({state,store,maxChars=16000,onContext=()=>{},mode='all-
  const end='\n[END OF PRIOR EVIDENCE]';
  let left=maxChars-intro.length-end.length;
  if(left<256)throw Error('CIRCLE_CONTEXT_LIMIT');
- const selected=[],included=[];
+ const selected=[],included=[],omitted=[],omittedCycles=[];
  const order=cycles?[...cycles].reverse():Array.from({length:state.lastCommittedPacket},(_,i)=>state.lastCommittedPacket-i);
  let oldest=order[0];
- for(const id of order){
-  if(left<=256)break;
+ for(const [at,id] of order.entries()){
+  if(left<=256){omittedCycles.push(...order.slice(at));break;}
   const {packet,answers}=await readCycle(store,state.researchId,id,{partial:true});
-  for(const row of answers){
+  for(const [i,row] of answers.entries()){
    const prefix='\n[cycle='+id+' run='+packet.runId+' step='+row.step+' model='+row.model+(row.partial?' PARTIAL':'')+']\n';
    const room=left-prefix.length-16;
-   if(room<64)break;
+   // F9: a row that does not fit is listed, not dropped silently.
+   if(room<64){for(const rest of answers.slice(i))omitted.push({cycleId:id,step:rest.step,model:rest.model,originalChars:rest.text.length});break;}
    const excerpt=row.text.length>room?row.text.slice(0,room)+' [TRUNCATED]':row.text;
    const block=prefix+excerpt;
    selected.push(block);left-=block.length;oldest=id;
@@ -112,8 +113,20 @@ async function buildTask({state,store,maxChars=16000,onContext=()=>{},mode='all-
   }
   if(id===order[0]&&!selected.length)throw Error('CIRCLE_CONTEXT_LIMIT');
  }
- onContext({originalChars:state.task.length,maxChars,included,omittedOlderCycles:cycles?order.filter(c=>c<oldest).length:oldest-1});
- return intro+selected.join('')+end;
+ // The marker lists what the model does not see; it takes room from the last included rows when the text is already full.
+ const markerOf=()=>{
+  if(!omitted.length&&!omittedCycles.length)return '';
+  const rows=omitted.slice(0,20).map(o=>'cycle='+o.cycleId+' step='+o.step+' model='+o.model).join('; ');
+  return '\n[CIRCLE: пропущено ответов: '+omitted.length+(rows?' ('+rows+(omitted.length>20?'; …':'')+')':'')+
+   (omittedCycles.length?'; циклы целиком: '+omittedCycles.slice(0,20).join(', '):'')+'. Полный текст — в записи цикла]';
+ };
+ let marker=markerOf();
+ while(marker&&intro.length+selected.join('').length+marker.length+end.length>maxChars&&selected.length>1){
+  const cut=included.pop();selected.pop();
+  omitted.unshift({cycleId:cut.cycleId,step:cut.step,model:cut.model,originalChars:cut.originalChars});marker=markerOf();
+ }
+ onContext({originalChars:state.task.length,maxChars,included,omitted,omittedCycles,omittedOlderCycles:cycles?order.filter(c=>c<oldest).length:oldest-1});
+ return intro+selected.join('')+marker+end;
 }
 const api=Object.freeze({extractAnswers,readCycle,buildTask,parseContextTask,validateSummarySchema});
 root.TheCycleCircleContext=api;
