@@ -42,3 +42,40 @@
 ВЛИЯНИЕ НА ПЛАН: единственный способ завершить исследование без проверки — кнопка владельца; автоматический COMPLETE остался только для VERIFIED_SOLUTION. Блокирует закрытие F1 до тех пор, пока нет источника OWNER_EVIDENCE.
 
 НЕ ПРОВЕРЕНО: живые прогоны не делались; движок `custom-engine.js` не менялся. Тесты: `node --test tests/thecycle-*.test.js` — 313 пройдено, 0 упало; Jest (`circle-resume-buttons`, `basic-schema-guide`, `basic-docs-refs`) — 38 пройдено.
+
+## Независимая проверка
+
+Проверяющий: Claude Opus 5.5 (независимо от автора). Код не менялся. База для сравнения — отдельный worktree на `7400d33b` (создан через `mktemp -d`, оставлен).
+
+ВЕРДИКТ: доработать. Блокирующих находок нет; три существенные.
+
+### Что подтверждено
+
+- Новые тесты (разбор решения, N1, F1, F2, F3, F4, F5, F6, F7, F9, F10) падают на `7400d33b` и проходят на HEAD. Старые тесты v3 обновлены по смыслу нормы (PARTIAL_COMPLETE, стагнация без реестра, отказ KNOWLEDGE_WEAK_BASIS), не подогнаны под код.
+- F3 нулевое состояние стагнирует; F6 не шлёт принятые шаги заново и не применяет `resumeFrom` при UNKNOWN, BUDGET_EXHAUSTED, `unresolvedBatchIds` (проба: фаза RECONCILE, повторной отправки нет); F7 задание проверяющего остаётся префиксом; F5 `tests/thecycle-legacy-runner.js` закрывает только паузу PARTIAL_COMPLETE.
+
+### Находки
+
+Существенно
+
+1. `disput/thecycle/knowledge.js`, `groundedStrong`: основание не привязано к утверждению. Проверка смотрит только, что `ref.cycleId` — цикл verify с вердиктом VERIFIED/PASS/CONTRADICTED. Проба: verify-цикл, проверявший утверждение A@1, одновременно обосновывает SUPPORTED для другого утверждения B и REFUTED для A. F1 закрыт по форме, не по существу: слабое утверждение можно «поднять» чужой проверкой.
+2. F1, видимость отказа: `KNOWLEDGE_WEAK_BASIS` пишется в `packet.knowledgeRejected`, но аналитик его не видит (проба: следующий запрос аналитика не содержит отказа, `refusalBlock` в `circle-runtime.js` покрывает только DECISION_FORMAT_INVALID). Аналитик может бесконечно повторять отклонённую дельту; от этого спасает только STAGNATION.
+3. Документы F10: поле «Лимит знаков запроса» (и «Лимит при продолжении») отсутствует в `docs/Agents/agent-extension-pages-spec.md` (строка 109, перечень элементов Circle) и в `docs/Pipeline scenarios/basic-windows.md`. Обновлены только `docs/TheCycle/*`. Нарушено правило проекта «менять поведение — обновлять документы в том же коммите».
+
+Незначительно
+
+4. `disput/thecycle/circle-policy.js`, строка 4, `ANALYST_PROMPT`: текст о SUPPORTED/REFUTED («основание EXPERT_CONFIRMATION, REPRODUCIBLE_CHECK или OWNER_EVIDENCE») не обновлён под F1: код требует ссылку на цикл verify с вердиктом, промпт этого не говорит. Усиливает находку 2.
+5. OWNER_EVIDENCE: `fold` принимает аргумент, источника записей нет (автор указал сам). F1 закрыт для путей через verify; путь через владельца недоступен.
+6. `tests/thecycle-legacy-runner.js`: обёртка скрывает паузу PARTIAL_COMPLETE в шести старых наборах, поэтому они не проверяют, что без обёртки цикл останавливается на паузе. Покрытие паузы есть только в `thecycle-g3-policy` («F5») и `thecycle-f6-partial`.
+
+### Тесты
+
+- `node --test tests/thecycle-*.test.js`: HEAD 313/313; база `7400d33b` 297/297 (старые тесты) — регрессий нет.
+- Jest `tests/basic-*`, `basic-schema-guide`, `basic-docs-refs`, `circle-resume-buttons*`: 750/750 на HEAD и на базе.
+- Живые прогоны не делались.
+
+### Доставка (п. 5)
+
+- Ветка `claude/intel-layer-fixes`: 30 файлов, +634/-120 относительно `7400d33b`; `7400d33b` — предок текущей рабочей линии.
+- Рабочая линия основного чекаута — `codex/zero-test-failures`; её вершина `7400d33b`, то есть вперёд не ушла, ff-слияние возможно.
+- Незакоммиченное в основном чекауте: `styles/pipeline.css` (изменён) и неотслеживаемые `docs/TheCycle/Review/`, `docs/TheCycle/TheCycle-GLOBAL-PLAN v3.md`, `docs/TheCycle/TheCycle-REMAINING-WORK-PLAN-v3.md`, `docs/TheCycle/runs/P7-live_2026-11-28/`, HTML независимого экспертного разбора. Файлов ветки они не пересекают (ветка не трогает `styles/pipeline.css` и перечисленные пути); при ff-слиянии не затираются.
