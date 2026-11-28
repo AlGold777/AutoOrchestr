@@ -9131,6 +9131,9 @@ document.addEventListener('click', (event) => {
                 const options = { onProgress: showCircleStatus };
                 // The limit field of the selected research: only a value is passed on; a higher one raises the limit.
                 if (mode === 'resume' && limit) options.maxCalls = limit;
+                // The prompt-length limit of the research: a value typed here replaces the saved one (default 48000 stays).
+                const chars = Number(document.getElementById('circle-resume-chars')?.value || 0);
+                if (mode === 'resume' && chars) options.maxPromptChars = chars;
                 const result = mode === 'resume' ? await runner.resume(id, options) : await runner.resolveUnknown(id, mode === 'close' ? 'close' : 'abandon', options);
                 showCircleResult(result);
                 await refreshCircleResearches(runner, id).catch(() => {});

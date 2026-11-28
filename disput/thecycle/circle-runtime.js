@@ -470,9 +470,10 @@ async function drive({id,store,controller,observedGate,loadPipeline,schema,sessi
  }
  // Human-started continuation of a saved research after Stop, a pause or a page reload (mode: resume | abandon | close).
  // The outcome of a request that was in flight is never guessed: it pauses for a human choice; nothing is resent.
- async function recover(id,mode,onProgress=()=>{},maxCalls){
+ async function recover(id,mode,onProgress=()=>{},maxCalls,newPromptChars){
   if(running)throw Error('CIRCLE_ALREADY_RUNNING');
-  if(typeof id!=='string'||!id||(maxCalls!==undefined&&(!pos(maxCalls)||maxCalls>10000)))throw Error('CIRCLE_INPUT_INVALID');
+  if(typeof id!=='string'||!id||(maxCalls!==undefined&&(!pos(maxCalls)||maxCalls>10000))||
+   (newPromptChars!==undefined&&(!pos(newPromptChars)||newPromptChars<2000)))throw Error('CIRCLE_INPUT_INVALID');
   const session={researchId:id,controller:null,stopRequested:false,bridgeRun:null};
   running=session;
   let active,backup,unlock,held=false;
@@ -497,7 +498,9 @@ async function drive({id,store,controller,observedGate,loadPipeline,schema,sessi
    // Derived, not saved: the budget change stays a single write.
    const wholeBudget=!pos(saved.maxCallsPerCycle)||saved.maxCallsPerCycle>=(state.budgetHistory?.[0]?.from??state.budget.maxCalls);
    const cfg={...saved,maxCallsPerCycle:wholeBudget?(raise?maxCalls:state.budget.maxCalls):saved.maxCallsPerCycle,
-    maxPromptChars:pos(saved.maxPromptChars)?saved.maxPromptChars:48000};
+    maxPromptChars:newPromptChars!==undefined?newPromptChars:pos(saved.maxPromptChars)?saved.maxPromptChars:48000};
+   // F10: the owner changed the prompt limit at Resume; it stays for the next continuations.
+   if(newPromptChars!==undefined&&newPromptChars!==saved.maxPromptChars)await storage.set({[key(id)]:{...saved,maxPromptChars:newPromptChars}});
    await emit('RESEARCH_RESUME',{mode,state});
    const backupRef={gate:null};
    const parts=assemble(id,cfg,{store,emit,session,backupRef});
@@ -600,7 +603,7 @@ async function drive({id,store,controller,observedGate,loadPipeline,schema,sessi
    try{backup?.close?.();}finally{try{active?.close();}finally{try{await unlock?.();}catch(_){}running=null;if(held)try{bridge.release?.();}catch(_){}}}
   }
  }
- const resume=(id,options={})=>recover(id,'resume',options.onProgress,options.maxCalls);
+ const resume=(id,options={})=>recover(id,'resume',options.onProgress,options.maxCalls,options.maxPromptChars);
  // choice: 'abandon' (continue without the unknown batch) | 'close' (close the research).
  async function resolveUnknown(id,choice,options={}){
   if(!['abandon','close'].includes(choice))throw Error('CIRCLE_INPUT_INVALID');
