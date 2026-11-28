@@ -5,7 +5,7 @@
 R=/Users/restart/Documents/GitHub/AutoOrchestr; O=$HOME/Documents/TheCycle-ops; B=$HOME/Documents/TheCycle-backups
 STALL_MIN=${STALL_MIN:-15}; mkdir -p "$O"; cd "$R" || exit 1
 ARCH_NEEDLE=$(cat "$O/architect-needle" 2>/dev/null)   # подстрока адреса чата архитектора; файл вне репозитория
-RUNJS=$(mktemp "$O/run.XXXX.js"); cat > "$RUNJS" <<'JS'
+RUNJS="$O/run-state.js"; cat > "$RUNJS" <<'JS'
 (()=>{const b=document.querySelector('#debate-run-toggle-btn');return JSON.stringify({run:!!b&&/Остановить/.test(b.title||''),modal:[...document.querySelectorAll('dialog[open],[role=dialog]')].filter(e=>e.offsetParent).length})})()
 JS
 alert(){ # $1 вид, $2 текст; не повторять одно и то же подряд
@@ -17,7 +17,8 @@ last=""; since=$(date +%s); gptturn=""
 while true; do
   now=$(date +%s)
   f=$(ls -t "$B"/thecycle-*.thecycle.json 2>/dev/null | head -1)
-  cur=$([[ -n "$f" ]] && node scripts/agent/run-digest.js "$f" 2>/dev/null | sed -n 3p)
+  rid=$([[ -n "$f" ]] && python3 -I -c 'import json,sys;d=json.load(open(sys.argv[1]));p=d["payload"];p=json.loads(p) if isinstance(p,str) else p;print(p["stores"]["events"][-1]["researchId"])' "$f" 2>/dev/null)
+  cur=$([[ -n "$f" && -n "$rid" ]] && node scripts/agent/run-digest.js "$f" --research "$rid" 2>/dev/null | sed -n 3p)
   ui=$(scripts/agent/tab-js.sh pipeline_panel "$RUNJS" 2>/dev/null)
   run=$(python3 -I -c 'import json,sys;print(json.loads(sys.argv[1])["run"])' "$ui" 2>/dev/null || echo "?")
   modal=$(python3 -I -c 'import json,sys;print(json.loads(sys.argv[1])["modal"])' "$ui" 2>/dev/null || echo "?")
