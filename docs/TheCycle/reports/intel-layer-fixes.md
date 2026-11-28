@@ -21,3 +21,24 @@
 ВЛИЯНИЕ НА ПЛАН: часть 2 (`state-store.js`, `circle-runtime.js`, `controller.js`, `circle-context.js`) не затронута и не заблокирована. Пустой прогон теперь останавливается раньше (по STAGNATION/BUDGET_RESERVE), а не на 40 из 40 вызовов. Производителя OWNER_EVIDENCE нужно добавить в части 2.
 
 НЕ ПРОВЕРЕНО: живые прогоны не делались. Файлы части 2 не менялись.
+
+## Часть 2: ход цикла и Resume
+
+ГИПОТЕЗА: подтверждена. Пять находок (F5, F6, F7, F9, F10) воспроизводились падающим тестом и закрыты; OWNER_EVIDENCE не подключён — источника записей нет (см. открытый вопрос).
+
+ДАННЫЕ:
+
+1. F5. Было: COMPLETE без доказанной проверки сразу закрывал исследование как `PARTIAL`. Стало: пауза `PARTIAL_COMPLETE`; закрывает только владелец существующей кнопкой «Закрыть исследование» (`closePartial`, итог `COMPLETED`/`PARTIAL`, причина `OWNER_CLOSED_PARTIAL`); «Продолжить» идёт дальше. Новых кнопок нет. Тест: `tests/thecycle-g3-policy.test.js` («F5»). Коммит `fd427de1`.
+2. F6. Было: после паузы `PARTIAL_OR_UNCERTAIN` Resume слал цикл заново целиком, ответы неполного цикла в контекст не попадали. Стало: Resume продолжает тот же цикл — принятые шаги берутся из отчёта (`resumeFrom` в `basic-adapter.js`, вызовы вычитаются из оценки), повторяется только недоделанное; ответы неполного цикла идут в контекст следующих циклов с пометкой `PARTIAL` в метке. Пакет `PARTIAL_RECOVERY` без записанного результата по-прежнему не доказательство. Тест: `tests/thecycle-f6-partial.test.js`. Коммит `4642cfe1`.
+3. F7. Было: после `DECISION_FORMAT_INVALID` Resume повторял платный запрос молча. Стало: Resume сначала перечитывает сохранённый ответ (бесплатно); пригоден — решение принимается без запроса (`reevaluate` в `store.decide`); негоден — повторный запрос аналитика и проверяющего несёт блок с кодом и причинами (`circle-runtime.js`, `refusalBlock`); задание проверяющего остаётся префиксом, независимость не теряется. Тест: `tests/thecycle-f7-resume-reasons.test.js`. Коммит `14f888c6`.
+4. F10. Было: Resume менял только `maxCalls`. Стало: `resume(id,{maxPromptChars})` (минимум 2000) заменяет сохранённый лимит и действует дальше; в обеих страницах добавлено поле «Лимит знаков запроса» рядом с «Лимит при продолжении». Умолчание 48000 не менялось. Тест: `tests/thecycle-f10-prompt-limit.test.js`. Коммит `027f05fc`.
+5. F9. Было: строки без места (`room<64`) и старые циклы пропадали молча. Стало: в тексте метка `[CIRCLE: пропущено ответов: …]`, в `onContext` — `omitted` и `omittedCycles`; метка вмещается в лимит за счёт последних строк. Тест: `tests/thecycle-f9-context-omitted.test.js`. Коммит `b4a1dcfc`.
+6. OWNER_EVIDENCE: открытый вопрос. Ответа владельца на WAIT_OWNER состояние не хранит (Resume ничего не принимает на вход), поэтому в `fold` передавать нечего; интерфейс не добавлялся. Нужно решение, где владелец вводит ответ и в каком поле он хранится.
+
+Тесты v3, которые закрепляли старое поведение и обновлены: `tests/thecycle-g3-policy.test.js` (тесты 1 и 2, проверка DECISION_RECORD_INVALID), `tests/thecycle-g4-resume.test.js` (комментарий о PARTIAL_RECOVERY); остальные старые сценарии (g3-fixture, g4-restore, g4-reread, g5-acceptance, restore-resume, resume-recovery) идут через `tests/thecycle-legacy-runner.js`, который сам закрывает паузу `PARTIAL_COMPLETE`.
+
+Документы: `docs/TheCycle/TheCycle-contracts-v3-minimal.md` (PARTIAL_COMPLETE, Resume и PARTIAL, лимит знаков, метка пропусков), `docs/TheCycle/TheCycle-architecture-v0.3.md` (DECISION_FORMAT_INVALID при Resume).
+
+ВЛИЯНИЕ НА ПЛАН: единственный способ завершить исследование без проверки — кнопка владельца; автоматический COMPLETE остался только для VERIFIED_SOLUTION. Блокирует закрытие F1 до тех пор, пока нет источника OWNER_EVIDENCE.
+
+НЕ ПРОВЕРЕНО: живые прогоны не делались; движок `custom-engine.js` не менялся. Тесты: `node --test tests/thecycle-*.test.js` — 313 пройдено, 0 упало; Jest (`circle-resume-buttons`, `basic-schema-guide`, `basic-docs-refs`) — 38 пройдено.
