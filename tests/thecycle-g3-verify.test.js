@@ -196,3 +196,17 @@ test('N1: участники с id, отличным от имени модел�
   const rec = (await x.store.getPacket(r.researchId, 3)).decision.detail.verificationRecord;
   assert.equal(rec.verifierModel, 'DeepSeek');
 });
+
+// F1++: после правки F1 текст нельзя поменять в самом финале (статус сбросится в CANDIDATE), поэтому до сверки текста в COMPLETE
+// доходит только утверждение, честно ставшее SUPPORTED раньше, когда последняя проверка относится к другому утверждению.
+test('P6: финал проходит статус SUPPORTED, но отклоняется на сверке текста с проверенным', async () => {
+  const cont = json({ action: 'CONTINUE', reason: 'k1 подтверждён проверкой', refs: [REF], knowledge: sup('x=1') });
+  const verify2 = json({ action: 'VERIFY', reason: 'r', refs: ['cycle=5 step=1 model=DeepSeek'], claim: 'y=2', procedure: proc, knowledge: { claims: [{ id: 'k2', rev: 1, statement: 'y=2', status: 'CANDIDATE', basisRefs: [] }] } });
+  const fin = json({ action: 'COMPLETE', reason: 'ok', refs: [REF], verifies: 'k1' });
+  const x = await fixture({ models: ['GPT', 'DeepSeek', 'Qwen'], workSchema: work2, analystAnswers: [verifyK, cont, verify2, fin], verifierAnswers: [verdict('VERIFIED'), verdict('VERIFIED')] });
+  const r = await x.runner.start({ task: 'Solve it', maxCalls: 40 });
+  assert.equal(r.state.phase, 'PAUSED'); assert.equal(r.state.lastDecision.reason, 'VERIFICATION_MISMATCH');
+  const errs = r.state.lastDecision.detail.errors;
+  assert.ok(errs.some((e) => /не совпадает с проверенным/.test(e)), JSON.stringify(errs));
+  assert.ok(!errs.some((e) => /имеет статус/.test(e)), JSON.stringify(errs));
+});
