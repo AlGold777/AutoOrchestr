@@ -16,7 +16,7 @@ alert(){ # $1 вид, $2 текст; не повторять одно и то ж
 last=""; since=$(date +%s); gptturn=""
 while true; do
   now=$(date +%s)
-  f=$(ls -t "$B"/thecycle-circle-*.thecycle.json 2>/dev/null | head -1)
+  f=$(ls -t "$B"/thecycle-*.thecycle.json 2>/dev/null | head -1)
   cur=$([[ -n "$f" ]] && node scripts/agent/run-digest.js "$f" 2>/dev/null | sed -n 3p)
   ui=$(scripts/agent/tab-js.sh pipeline_panel "$RUNJS" 2>/dev/null)
   run=$(python3 -I -c 'import json,sys;print(json.loads(sys.argv[1])["run"])' "$ui" 2>/dev/null || echo "?")
