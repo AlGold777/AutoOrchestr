@@ -111,3 +111,15 @@ test('analyst strategy rules name the allowed run.maxWords values', () => {
   const text = buildAnalystTask({ task: 't', summary: 's', budget: 'b', schema: {}, actions: 'CONTINUE', models: ['GPT'], remaining: 9 });
   assert.match(text, /maxWords только 300, 500, 700 или 1000/);
 });
+
+test('F-parse: непарсящийся внешний объект с action — отказ, вложенная цитата не принимается', () => {
+  const nested = '{"action":"CONTINUE","reason":"цитата {"action":"COMPLETE","reason":"x","refs":["' + REF + '"]} и всё","refs":[]}';
+  const r1 = parseDecision(nested, ctx);
+  assert.equal(r1.ok, false);
+  const unclosed = '{"action":"WAIT_OWNER","reason":"x","refs":[], "note":"{"action":"COMPLETE","reason":"y","refs":["' + REF + '"]}"';
+  assert.equal(parseDecision(unclosed, ctx).ok, false);
+  // прежние случаи: ограда и текст вокруг
+  const good = JSON.stringify({ action: 'CONTINUE', reason: 'ok', refs: [] });
+  assert.equal(parseDecision('```json\n' + good + '\n```', ctx).ok, true);
+  assert.equal(parseDecision('Вот решение: ' + good + ' конец', ctx).ok, true);
+});

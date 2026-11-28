@@ -82,7 +82,7 @@ function buildVerifierSchema(workSchema,model){
 
 // Candidates: every top-level balanced {...} that parses as JSON; exactly one of them must carry the key "action".
 function candidates(text,key='action'){
- const found=[];
+ const found=[];let invalid=false;
  for(let i=0;i<text.length;i++){
   if(text[i]!=='{')continue;
   let depth=0,inStr=false,esc=false,end=-1;
@@ -91,10 +91,14 @@ function candidates(text,key='action'){
    if(inStr){if(esc)esc=false;else if(c==='\\')esc=true;else if(c==='"')inStr=false;continue;}
    if(c==='"')inStr=true;else if(c==='{')depth++;else if(c==='}'&&--depth===0){end=j;break;}
   }
-  if(end<0)continue;
-  try{const value=JSON.parse(text.slice(i,end+1));if(isObj(value)){found.push(value);i=end;}}catch(_){}
+  // Внешний объект с ключом, не разобранный как JSON, — отказ; вложенные объекты (цитаты) не рассматриваются.
+  const marks=new RegExp('"'+key+'"\\s*:');
+  if(end<0){if(new RegExp('^\\{\\s*"'+key+'"\\s*:').test(text.slice(i))){invalid=true;break;}continue;}
+  try{const value=JSON.parse(text.slice(i,end+1));if(isObj(value)){found.push(value);i=end;}}catch(_){if(marks.test(text.slice(i,end+1))){invalid=true;break;}}
  }
- return found.filter(v=>Object.prototype.hasOwnProperty.call(v,key));
+ const out=found.filter(v=>Object.prototype.hasOwnProperty.call(v,key));
+ if(invalid)out.invalid=true;
+ return out;
 }
 const reportOf=(packets,n)=>packets instanceof Map?packets.get(n):packets?.[n];
 function checkRef(ref,lastCommittedPacket,packets){
@@ -114,6 +118,7 @@ function checkRef(ref,lastCommittedPacket,packets){
 function parseDecision(text,{lastCommittedPacket,packets}={}){
  if(typeof text!=='string')return {ok:false,errors:['ответ не текст']};
  const found=candidates(text);
+ if(found.invalid)return {ok:false,errors:['нет JSON-объекта с action: внешний объект не разбирается, вложенные не рассматриваются']};
  if(found.length!==1)return {ok:false,errors:[found.length?'найдено несколько JSON-объектов с action: '+found.length:'нет JSON-объекта с action']};
  const d=found[0],errors=[];
  for(const key of Object.keys(d))if(!KEYS.includes(key))errors.push('лишний ключ: '+key);
@@ -192,6 +197,7 @@ const cut=(v,n)=>String(v).slice(0,n);
 function parseVerification(text,{procedure,independence}={}){
  if(typeof text!=='string')return {ok:false,errors:['ответ не текст']};
  const found=candidates(text,'verdict');
+ if(found.invalid)return {ok:false,errors:['внешний JSON-объект с verdict не разбирается']};
  if(found.length!==1)return {ok:false,errors:[found.length?'найдено несколько JSON-объектов с verdict: '+found.length:'нет JSON-объекта с verdict']};
  const d=found[0],defects=[];
  const ids=new Set((procedure||[]).map(p=>p.id));
