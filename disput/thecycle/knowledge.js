@@ -359,20 +359,28 @@
   const lastOwnerResult = (ownerEvidence, id, statement, taskVersion) => (ownerEvidence || [])
     .filter((e) => e && e.result && e.claimId === id && (e.taskVersion === undefined ? 1 : e.taskVersion) === taskVersion && normStatement(e.claim) === normStatement(statement)).slice(-1)[0] || null;
   // Действующая проверка утверждения (общая для закрытия владельцем): SUPPORTED, не помечено на пересмотр, последний вывод владельца не FAIL.
-  const claimStands = (s, c, ownerEvidence) => c.status === 'SUPPORTED' && !(s.needsReassessment || []).includes('claim:' + c.id)
-    && lastOwnerResult(ownerEvidence, c.id, c.statement, s.taskVersion)?.result !== 'FAIL';
+  const claimStands = (s, c, ownerEvidence, taskVersion) => c.status === 'SUPPORTED' && !(s.needsReassessment || []).includes('claim:' + c.id)
+    && lastOwnerResult(ownerEvidence, c.id, c.statement, taskVersion === undefined ? s.taskVersion : taskVersion)?.result !== 'FAIL';
   const entryOf = (c) => ({ claimId: c.id, rev: c.rev, hash: textHash(c.statement) });
+  // Предел одной непроверенной части и общий предел текста итога (проверенный текст + непроверенные части).
   const PUB_CAP = 4000;
-  function composePartial(s, ownerEvidence) {
+  const PUB_TOTAL = 200000;
+  // taskVersion — версия задачи из состояния исследования (тот же источник, что у политики); без неё — из свёрнутых знаний.
+  function composePartial(s, ownerEvidence, taskVersion) {
     const claims = Object.values(s.claims).sort((a, b) => (a.id < b.id ? -1 : 1));
-    const ok = claims.filter((c) => claimStands(s, c, ownerEvidence));
+    const ok = claims.filter((c) => claimStands(s, c, ownerEvidence, taskVersion));
     const rest = claims.filter((c) => !ok.includes(c)).map((c) => ({ kind: 'claim', id: c.id, rev: c.rev, status: c.status, text: String(c.statement || '').slice(0, PUB_CAP) }));
     const open = openObligations(s).map((o) => ({ kind: 'obligation', id: o.id, rev: o.rev, text: String(o.statement || o.text || '').slice(0, PUB_CAP) }));
-    return { text: ok.map((c) => String(c.statement || '')).join('\n'), composedFrom: ok.map(entryOf), unverifiedParts: [...rest, ...open] };
+    const text = ok.map((c) => String(c.statement || '')).join('\n').slice(0, PUB_TOTAL);
+    let budget = PUB_TOTAL;
+    const unverifiedParts = [...rest, ...open].map((u) => { const t = u.text.slice(0, budget); budget -= t.length; return { ...u, text: t }; });
+    return { text, composedFrom: ok.map(entryOf), unverifiedParts };
   }
-  const isPublication = (p) => isObj(p) && typeof p.text === 'string' && Array.isArray(p.composedFrom) && Array.isArray(p.unverifiedParts)
-    && p.composedFrom.every((e) => isObj(e) && typeof e.claimId === 'string' && Number.isSafeInteger(e.rev) && e.rev >= 1 && /^[0-9a-f]{8}$/.test(e.hash || ''))
-    && p.unverifiedParts.every((u) => isObj(u) && ['claim', 'obligation'].includes(u.kind) && typeof u.id === 'string' && Number.isSafeInteger(u.rev) && typeof u.text === 'string' && (u.kind === 'obligation' || typeof u.status === 'string'))
+  const PUB_KEYS = ['text', 'composedFrom', 'unverifiedParts', 'level', 'method'];
+  const isPublication = (p) => isObj(p) && Object.keys(p).every((k) => PUB_KEYS.includes(k)) && typeof p.text === 'string' && p.text.length <= PUB_TOTAL && Array.isArray(p.composedFrom) && Array.isArray(p.unverifiedParts)
+    && p.composedFrom.every((e) => isObj(e) && Object.keys(e).every((k) => ['claimId', 'rev', 'hash'].includes(k)) && typeof e.claimId === 'string' && Number.isSafeInteger(e.rev) && e.rev >= 1 && /^[0-9a-f]{8}$/.test(e.hash || ''))
+    && p.unverifiedParts.reduce((n, u) => n + (u && typeof u.text === 'string' ? u.text.length : 0), 0) <= PUB_TOTAL
+    && p.unverifiedParts.every((u) => isObj(u) && Object.keys(u).every((k) => ['kind', 'id', 'rev', 'status', 'text'].includes(k)) && u.text.length <= PUB_CAP && ['claim', 'obligation'].includes(u.kind) && typeof u.id === 'string' && Number.isSafeInteger(u.rev) && typeof u.text === 'string' && (u.kind === 'obligation' || typeof u.status === 'string'))
     && (p.level === undefined || LEVEL_ORDER.includes(p.level)) && (p.method === undefined || typeof p.method === 'string');
 
   const api = Object.freeze({ FORMAT, OWNER_INPUT_MAX, PROCEDURE_MAX, STANDARDS, DEFAULT_STANDARD_KEY, INDEPENDENCE_ORDER, LEVEL_ORDER, independenceRank, levelRank, standardByKey, standardOf, isStandard, normStatement, textHash, currentTaskVersion, lastOwnerResult, claimStands, entryOf, composePartial, isPublication, normalizeOwnerInput, KnowledgeError, refusalId, applyDelta, applyTaskVersion, fold, emptyState, openObligations, partialBases, load, projection });

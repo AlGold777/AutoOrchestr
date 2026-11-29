@@ -403,7 +403,7 @@
         let finalPublication;
         try {
           const K = root.TheCycleKnowledge || (typeof require === 'function' ? require('./knowledge.js') : null);
-          if (K && state.lastCommittedPacket) finalPublication = K.composePartial(await K.load(store, state, state.lastCommittedPacket), state.ownerEvidence);
+          if (K && state.lastCommittedPacket) finalPublication = K.composePartial(await K.load(store, state, state.lastCommittedPacket), state.ownerEvidence, K.currentTaskVersion(state));
         } catch (_) { finalPublication = undefined; }
         const next = await store.decide(fence, { expectedVersion: state.stateVersion, action: 'COMPLETE', reason: 'OWNER_CLOSED_PARTIAL',
           finalStatus: 'PARTIAL', ...(finalPublication ? { finalPublication } : {}), ...(state.lastDecision.detail ? { detail: state.lastDecision.detail } : {}) });

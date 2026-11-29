@@ -95,7 +95,7 @@ test('сборка: SUPPORTED с needsReassessment и с последним FAIL
 test('восстановление: итог сохраняется, копия без него принимается, неверная форма отклоняется', () => {
   const pub = { text: 'x=1', composedFrom: [{ claimId: 'k1', rev: 1, hash: HASH }], unverifiedParts: [{ kind: 'obligation', id: 'o1', rev: 1, text: 't' }], level: 'FORMALLY_VERIFIED', method: 'm' };
   const snap = (patch) => ({ format: 'thecycle-idb-snapshot', version: 1, databaseVersion: 1,
-    stores: { research: [{ researchId: 'r', stateVersion: 0, phase: 'COMPLETED', finalStatus: 'VERIFIED_SOLUTION', activeRunId: null, ...patch }], control: [], runs: [], events: [], packets: [] } });
+    stores: { research: [{ researchId: 'r', stateVersion: 0, phase: 'COMPLETED', finalStatus: 'VERIFIED_SOLUTION', activeRunId: null, ...patch }], control: [], runs: [], events: [], packets: [{ researchId: 'r', cycleId: 1, knowledge: { knowledgeFormat: 1, claims: [{ id: 'k1', rev: 1, statement: 'x=1', status: 'CANDIDATE', basisRefs: [] }] } }] } });
   assert.deepEqual(validate(snap({ finalPublication: pub })).stores.research[0].finalPublication, pub);
   assert.equal(validate(snap({})).stores.research.length, 1);
   for (const patch of [{ phase: 'PAUSED' }, { finalStatus: 'CANCELLED' }, { finalStatus: undefined }]) {

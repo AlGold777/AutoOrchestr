@@ -8996,7 +8996,7 @@ document.addEventListener('click', (event) => {
             const bound = result.pauseReason === 'WAIT_OWNER' && Boolean(result.lastDecision?.detail?.claimRef);
             const resultRow = document.getElementById('circle-owner-result-row');
             const methodRow = document.getElementById('circle-owner-method-row');
-            const claimNow = bound ? result.lastDecision.detail.claimRef : '';
+            const claimNow = bound ? `${result.researchId || ''}|${result.lastDecision.detail.claimRef}` : '';
             if (resultRow) resultRow.hidden = !bound;
             if (methodRow) methodRow.hidden = !(bound && result.state?.standard?.level === 'FORMALLY_VERIFIED');
             // Скрытая строка или другое утверждение в вопросе: прежние значения сбрасываются, чтобы вывод не ушёл к чужому утверждению.

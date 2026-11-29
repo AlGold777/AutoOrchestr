@@ -58,7 +58,14 @@
       // S5: итог допустим только у завершённого исследования с итоговым статусом; запись владельца — версия задачи целая, не меньше 1.
       if (own(r, 'finalPublication') && !(r.phase === 'COMPLETED' && ['VERIFIED_SOLUTION', 'PARTIAL'].includes(r.finalStatus))) throw new Error('RESTORE_REFERENCE_INVALID');
       if ((r.ownerEvidence || []).some(e => e && e.taskVersion !== undefined && !(Number.isSafeInteger(e.taskVersion) && e.taskVersion >= 1))) throw new Error('RESTORE_REFERENCE_INVALID');
-      try { K.fold(snapshot.stores.packets.filter(p => p.researchId === r.researchId), r.taskVersions, r.ownerEvidence); }
+      try {
+        const folded = K.fold(snapshot.stores.packets.filter(p => p.researchId === r.researchId), r.taskVersions, r.ownerEvidence);
+        // S7: каждая запись итога должна указывать на утверждение с тем же номером ревизии и хешем текста.
+        for (const e of (r.finalPublication && r.finalPublication.composedFrom) || []) {
+          const c = folded.claims[e.claimId];
+          if (!c || c.rev !== e.rev || K.textHash(c.statement) !== e.hash) throw new Error('RESTORE_REFERENCE_INVALID');
+        }
+      }
       catch (error) {
         if (error?.code === 'KNOWLEDGE_FORMAT_UNSUPPORTED') throw new Error('RESTORE_KNOWLEDGE_UNSUPPORTED');
         if (/^KNOWLEDGE_/.test(error?.code || '')) throw new Error('RESTORE_KNOWLEDGE_INVALID');

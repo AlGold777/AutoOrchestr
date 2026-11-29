@@ -290,3 +290,12 @@
 - (в) Тесты `rollbackTo` и остальное: `tests/thecycle-s7-s6-remarks.test.js`.
 - (г) Из `intel-layer-solutions.md` убран `circle-context.js` (в S6 он не менялся).
 - Отступление: возврат к исходной схеме (`rollbackTo`) загружает текущую сохранённую версию этой схемы, а не ту, что шла в цикле N.
+
+### Остатки S5
+
+- Версия задачи: `composePartial(s, ownerEvidence, taskVersion)` и `claimStands(..., taskVersion)` принимают версию из состояния исследования (`currentTaskVersion(state)`, как у политики); без параметра берётся версия из свёрнутых знаний. Контроллер передаёт её явно.
+- `isPublication` отклоняет лишние ключи (итог, `composedFrom`, `unverifiedParts`).
+- Предел текста: часть `unverifiedParts` не длиннее 4000 знаков, все непроверенные части вместе и проверенный текст — не длиннее 200000 знаков каждый; `composePartial` обрезает по этому пределу.
+- Выбор утверждения в интерфейсе (`results.js`): ключ — `researchId|claimRef`, при смене исследования поля вывода и метода сбрасываются.
+- Восстановление сверяет `composedFrom` с утверждениями: тот же номер ревизии и хеш текста, иначе `RESTORE_REFERENCE_INVALID`. Тест `thecycle-s5-publication` получил пакет с утверждением.
+- Тесты: `tests/thecycle-s7-s5-remnants.test.js` (все шесть падают без правки).
