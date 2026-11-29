@@ -51,3 +51,22 @@ test('S7 E: подтверждённый результат (SUPPORTED в зна
   const r = await x.runner.start({ task: 'Solve it', maxCalls: 60 });
   assert.equal(r.state.lastDecision.reason, 'WAIT_OWNER', JSON.stringify(r.state.lastDecision));
 });
+
+// P7 (2.81.1177): новая независимая проверка — прогресс, повтор того же утверждения — нет.
+const supported = json({ verdict: 'SUPPORTED', checks: [{ id: 'p1', result: 'PASS', evidence: 'пересчитано' }, { id: 'COVERS_TASK', result: 'PASS', evidence: 'покрывает' }], limitations: [] });
+const runWith = async (analystAnswers, verifierAnswers) => {
+  const x = await fixture({ models: ['GPT', 'Claude', 'Qwen'], workSchema: work, analystAnswers, verifierAnswers });
+  return x.runner.start({ task: 'Solve it', maxCalls: 40 });
+};
+test('P7: независимая проверка SUPPORTED прерывает серию стагнации, тот же результат без проверки — нет', async () => {
+  const a = await runWith([cont(1), verify(2), cont(3), cont(4)], [supported]);
+  assert.notEqual(a.state.lastDecision?.reason, 'STAGNATION');
+  const b = await runWith([cont(1), verify(2), cont(3), cont(4)], [insufficient]);
+  assert.equal(b.state.lastDecision.reason, 'STAGNATION');
+});
+test('P7: повторная проверка того же утверждения с тем же вердиктом прогрессом не считается', async () => {
+  const same = (n) => json({ action: 'VERIFY', reason: 'r', refs: [REF], claim: 'утверждение 2', procedure: proc, knowledge: claim(n) });
+  const r = await runWith([cont(1), same(2), same(3), cont(4), cont(5), cont(6), cont(7)], [supported, supported, supported]);
+  assert.equal(r.state.phase, 'PAUSED');
+  assert.equal(r.state.lastDecision.reason, 'STAGNATION');
+});

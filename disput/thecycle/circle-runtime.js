@@ -182,6 +182,10 @@ function createCircleRunner({bridge,storage=root.chrome?.storage?.local,
     // F7: the repeated paid request after DECISION_FORMAT_INVALID tells the model why the previous answer was refused.
     const refusalBlock=async(state,role)=>{
      const p=state.lastCommittedPacket!=null?await store.getPacket(state.researchId,state.lastCommittedPacket):null;
+     if(p?.decision?.reason==='BUDGET_RESERVE'&&role==='analyst'){ // P7: аналитику называют доступный рабочий бюджет и просят менее затратный путь
+      const bg=state.budget||{},left=Number(bg.maxCalls)-Number(bg.usedCalls);
+      return '\n\n[CIRCLE: предыдущее решение CONTINUE отклонено, код BUDGET_RESERVE: рабочий цикл не помещается в остаток с учётом аналитика и резерва'+(Number.isFinite(left)?' (осталось вызовов: '+left+')':'')+'. Выбери менее затратный путь: CHANGE_STRATEGY с более дешёвой схемой, VERIFY или COMPLETE]\n[END OF REFUSAL]';
+     }
      if(p?.decision?.reason!=='DECISION_FORMAT_INVALID'||roleOfRef(p.pipelineRef)!==role)return '';
      const errors=(p.decision.detail?.errors||[]).map(e=>'- '+String(e)).join('\n').slice(0,2000);
      return '\n\n[CIRCLE: предыдущий ответ отклонён, код DECISION_FORMAT_INVALID. Исправь формат ответа по причинам ниже; смысл задания не меняется]\n'+errors+'\n[END OF REFUSAL]';

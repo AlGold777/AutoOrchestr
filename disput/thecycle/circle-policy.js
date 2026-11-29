@@ -400,12 +400,13 @@ async function dynamics({store,state,role,extra=null,stagnationLimit=STAGNATION_
  };
  const sigAt=n=>sigBoth(n).v,confAt=n=>sigBoth(n).cv;
  const confProgressed=n=>{const a=confAt(n),b=confAt(n-1);return a!==null&&b!==null&&a!==b;};
+ const confProgressedSince=(n,m)=>{const x=confAt(n),y=confAt(m);return x!==null&&y!==null&&x!==y;}; // P7: сравнение с прежним циклом аналитика — запись проверки появляется в цикле проверки между ними
  const isAnalyst=p=>p&&role(p.pipelineRef)==='analyst';
  const prior=packets.filter(p=>isAnalyst(p)&&(!extra||p.cycleId<extra.cycleId));
  // S7: подряд идущие циклы аналитика с CONTINUE или VERIFY без изменения подписи подтверждённых результатов (до текущего).
  // Прерывают серию смена стратегии (в т.ч. rollbackTo) и любое иное решение.
  let streak=0;
- for(let i=prior.length-1;i>=0;i--){const p=prior[i];if(p.decision?.action==='CONTINUE'&&['CONTINUE','VERIFY'].includes(p.decision?.detail?.action)&&!confProgressed(p.cycleId))streak++;else break;}
+ for(let i=prior.length-1;i>=0;i--){const p=prior[i];if(p.decision?.action==='CONTINUE'&&['CONTINUE','VERIFY'].includes(p.decision?.detail?.action)&&!confProgressedSince(p.cycleId,prior[i-1]?prior[i-1].cycleId:p.cycleId-1))streak++;else break;}
  const strategies=[]; // смены стратегии: цикл, ожидание, схема
  for(const p of prior)if(p.decision?.action==='CONTINUE'&&p.decision.detail?.action==='CHANGE_STRATEGY'&&isObj(p.decision.detail.schema))
   strategies.push({cycle:p.cycleId,expected:p.decision.detail.expected||null,key:schemaKey(p.decision.detail.schema)});
@@ -426,13 +427,14 @@ async function dynamics({store,state,role,extra=null,stagnationLimit=STAGNATION_
  // Точка возврата: последний рабочий цикл перед последней сменой стратегии (считается по пакетам, в том числе без rollbackPoint).
  let rollbackPoint=null;
  if(strategies.length)rollbackPoint=await lastWorkBefore({store,state,role,n:strategies[strategies.length-1].cycle});
- return {used:!!known&&(Object.keys(known.claims).length+Object.keys(known.obligations).length>0),streak,analystCycles:prior.length,strategies,originalKey,rollbackPoint,history,open,best,sigAt,confAt,schemaKey,stagnationLimit,maxStrategyChanges,reserveCalls,workCost:nextWorkCost,
+ return {lastAnalystCycle:prior.length?prior[prior.length-1].cycleId:null,used:!!known&&(Object.keys(known.claims).length+Object.keys(known.obligations).length>0),streak,analystCycles:prior.length,strategies,originalKey,rollbackPoint,history,open,best,sigAt,confAt,schemaKey,stagnationLimit,maxStrategyChanges,reserveCalls,workCost:nextWorkCost,
   remaining:state.budget.maxCalls-state.budget.usedCalls,
   text(){
    const lines=['ДИНАМИКА ИССЛЕДОВАНИЯ (счётчики кода; изменение знаний — наблюдаемый сигнал, не доказательство пользы):',
     '- циклов аналитика: '+prior.length+'; подряд циклов без подтверждённого результата: '+streak+' (предел '+stagnationLimit+': дальше CONTINUE будет остановлен; VERIFY разрешён)',
     '- смен стратегии: '+strategies.length+' из '+maxStrategyChanges,
     '- осталось вызовов: '+this.remaining+'; резерв на проверку и завершение: '+reserveCalls,
+    '- доступно на рабочие циклы: '+Math.max(0,this.remaining-1-reserveCalls)+' вызовов (остаток минус 1 аналитику и резерв); схема дороже будет отклонена',
     '- следующий рабочий цикл: '+nextWorkCost+' вызовов и 1 аналитику; CONTINUE будет остановлен, если осталось меньше '+nextWorkCost+'+1+'+reserveCalls+' (резерв)'];
    for(const h of history)lines.push('- стратегия '+(h.from===1?'исходная':'с цикла '+h.from)+', циклы '+h.from+'–'+h.to+': '+(h.expected?'ожидалось «'+String(h.expected).slice(0,300)+'»; ':'')+'знания '+(h.changed?'менялись':'не менялись')+'; подтверждённые результаты '+(h.confirmed?'были':'не появились'));
    if(open.length)lines.push('- открытые обязательства: '+open.join(', '));
@@ -526,7 +528,7 @@ function createPolicy({registry,models=null,validateSchema=null,estimateCalls=nu
    if(exhausted)return {action:'PAUSE',reason:'BUDGET_EXHAUSTED',detail};
    // P5: рациональная остановка. Стагнация и резерв проверяются счётчиками; пауза возобновляема, лучший кандидат и причина — в detail.
    if(dyn){ // F3: не зависит от наличия записей в реестре
-    const cur=dyn.confAt(state.lastCommittedPacket),before=dyn.confAt(state.lastCommittedPacket-1);
+    const cur=dyn.confAt(state.lastCommittedPacket),before=dyn.confAt(dyn.lastAnalystCycle!=null?dyn.lastAnalystCycle:state.lastCommittedPacket-1);
     if(cur!==null&&cur===before&&dyn.streak+1>=stagnationLimit)return stop('STAGNATION');
     // №17: остаток должен покрыть рабочий цикл, 1 вызов аналитика и резерв.
     if(remaining<dyn.workCost+1+reserveCalls)return stop('BUDGET_RESERVE');
