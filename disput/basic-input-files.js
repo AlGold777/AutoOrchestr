@@ -244,7 +244,53 @@
     return result;
   }
 
-  const api = Object.freeze({ DB_NAME, STORE_NAME, DB_VERSION, MAX_FILE_BYTES, MAX_BATCH_BYTES, descriptors, validateBatch, createStore, filesFor, collect, payload, resolve });
+  // A file added for one working session («No» in «Save artefact in "Name" ?»). The local list keeps the ids of all such files, the
+  // session list those of this session: a reload of the extension (or a restart of the browser) clears it, and the others are expired.
+  const TEMPORARY_KEY = 'aoTemporaryInputFiles';
+  function createTemporaryList({ local = root.chrome?.storage?.local, session = root.chrome?.storage?.session } = {}) {
+    if (!local?.get || !session?.get) throw new Error('Хранилище расширения недоступно: файл нельзя добавить на один сеанс');
+    const read = async (area) => {
+      const value = (await area.get(TEMPORARY_KEY))?.[TEMPORARY_KEY];
+      return Array.isArray(value) ? value.filter((id) => typeof id === 'string') : [];
+    };
+    const write = (area, ids) => area.set({ [TEMPORARY_KEY]: ids });
+    return Object.freeze({
+      // The local list is written first: a file never stays in a schema because the second write failed.
+      async add(ids) { for (const area of [local, session]) await write(area, [...new Set([...await read(area), ...ids])]); },
+      all: () => read(local),
+      async expired() {
+        const alive = new Set(await read(session));
+        return (await read(local)).filter((id) => !alive.has(id));
+      },
+      async drop(ids) {
+        const gone = new Set(ids);
+        await write(local, (await read(local)).filter((id) => !gone.has(id)));
+      }
+    });
+  }
+
+  // Takes the files with these ids out of every «files» list inside a value (a schema, the saved pipelines); a list left empty is removed.
+  // Changes the value and returns the number of files taken out.
+  function removeFiles(value, ids) {
+    const gone = new Set(ids);
+    let removed = 0;
+    const walk = (node) => {
+      if (!node || typeof node !== 'object') return;
+      if (Array.isArray(node.files)) {
+        const kept = node.files.filter((file) => !gone.has(file?.id));
+        if (kept.length !== node.files.length) {
+          removed += node.files.length - kept.length;
+          if (kept.length) node.files = kept;
+          else delete node.files;
+        }
+      }
+      Object.values(node).forEach(walk);
+    };
+    walk(value);
+    return removed;
+  }
+
+  const api = Object.freeze({ DB_NAME, STORE_NAME, DB_VERSION, MAX_FILE_BYTES, MAX_BATCH_BYTES, descriptors, validateBatch, createStore, filesFor, collect, payload, resolve, createTemporaryList, removeFiles });
   root.BasicInputFiles = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

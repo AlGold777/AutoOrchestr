@@ -46,6 +46,7 @@ const makeDropPanel = ({ files = [], setFailure = null, pipelineRunActive = fals
   });
   const notices = [];
   const addCommon = jest.fn();
+  const askKeepInputFiles = jest.fn(async () => {});
   const marker = 'let fileDropQueue = Promise.resolve();';
   const endMarker = "pipelinePanel?.addEventListener('change'";
   const start = resultsSource.indexOf(marker);
@@ -55,10 +56,11 @@ const makeDropPanel = ({ files = [], setFailure = null, pipelineRunActive = fals
   window.BasicInputFiles = { createStore: () => store, validateBatch };
   const getQueue = new Function('pipelinePanel', 'pipelineCanvas', 'pipelineRunActive', 'usesBasicCanvas', 'draftPlanStorageKey',
     'getCustomRoundSettings', 'window', 'setCustomRoundSetting', 'syncBasicInputCanvas', 'showNotification', 'tryAddTransferAttachments',
+    'askKeepInputFiles',
     `${handlerSetup}; return () => fileDropQueue;`)(panel, canvas, pipelineRunActive, () => true, () => 'pipeline-A',
     () => settings, window, setCustomRoundSetting,
-    jest.fn(), (message) => notices.push(message), addCommon);
-  return { panel, canvas, settings, store, removed, put, validateBatch, setCustomRoundSetting, notices, addCommon, queue: getQueue };
+    jest.fn(), (message) => notices.push(message), addCommon, askKeepInputFiles);
+  return { panel, canvas, settings, store, removed, put, validateBatch, setCustomRoundSetting, notices, addCommon, askKeepInputFiles, queue: getQueue };
 };
 
 const dragEvent = (type, files = [], { x = 200, y = 80 } = {}) => {
@@ -87,6 +89,9 @@ describe('Basic round file drop integration', () => {
       id: 'stored-brief.txt', name: 'brief.txt', type: 'text/plain', size: 5
     })]);
     expect(h.settings.r1.files[0].name).toBe('brief.txt');
+    // Only the added files are asked about («Save artefact in "Name" ?»), before they get into the schema.
+    expect(h.askKeepInputFiles).toHaveBeenCalledWith([expect.objectContaining({ id: 'stored-brief.txt' })]);
+    expect(h.askKeepInputFiles.mock.invocationCallOrder[0]).toBeLessThan(h.setCustomRoundSetting.mock.invocationCallOrder[0]);
   });
 
   test('dropping multiple formats saves each file and descriptor in the round', async () => {

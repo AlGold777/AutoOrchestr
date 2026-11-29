@@ -7,9 +7,12 @@ describe('Circle edits the Basic canvas and schema', () => {
     expect(results).toMatch(/const usesBasicCanvas = \(\) => \{\s*const runner = window\.PipelinePresets\?\.getPipelinePreset\?\.\(getSelectedPipelinePresetId\(\)\)\?\.runner;\s*return runner === 'custom' \|\| runner === 'circle';\s*\};/);
   });
 
-  test('isCustomEnginePipeline is only the definition: every editing place uses the canvas check', () => {
+  test('isCustomEnginePipeline guards only the run from a round: every editing place uses the canvas check', () => {
+    // A run goes by the runner: the ▶ of a round and the start it calls are not offered to Circle.
+    expect(results).toContain('const canRunFrom = round > 1 && editable && isCustomEnginePipeline() && !pipelineRunActive;');
+    expect(results).toContain('if (!round || !isCustomEnginePipeline()) return false;');
     const uses = results.match(/isCustomEnginePipeline\(\)/g) || [];
-    expect(uses.length).toBe(0);
+    expect(uses.length).toBe(2);
     expect(results).toContain("const isCustomEnginePipeline = () => window.PipelinePresets?.getPipelinePreset?.(getSelectedPipelinePresetId())?.runner === 'custom';");
   });
 
