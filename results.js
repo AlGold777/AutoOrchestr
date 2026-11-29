@@ -8979,13 +8979,24 @@ document.addEventListener('click', (event) => {
             THECYCLE_RESTORE_IN_PROGRESS: 'идёт восстановление из резервной копии. Повторите после него.'
         }[String(error?.message || error)] || String(error?.message || error));
         // An outcome left unknown by Stop or a reload: the two human choices appear next to Status.
+        let circleOwnerShownRef = '';
         const showCircleResult = (result) => {
             // Вывод по утверждению — при вопросе WAIT_OWNER с claimRef; метод — ещё и при формальном стандарте (FORMALLY_VERIFIED).
             const bound = result.pauseReason === 'WAIT_OWNER' && Boolean(result.lastDecision?.detail?.claimRef);
             const resultRow = document.getElementById('circle-owner-result-row');
             const methodRow = document.getElementById('circle-owner-method-row');
+            const claimNow = bound ? result.lastDecision.detail.claimRef : '';
             if (resultRow) resultRow.hidden = !bound;
             if (methodRow) methodRow.hidden = !(bound && result.state?.standard?.level === 'FORMALLY_VERIFIED');
+            // Скрытая строка или другое утверждение в вопросе: прежние значения сбрасываются, чтобы вывод не ушёл к чужому утверждению.
+            if (claimNow !== circleOwnerShownRef) {
+                const ownerResult = document.getElementById('circle-owner-result');
+                const ownerMethod = document.getElementById('circle-owner-method');
+                if (ownerResult) ownerResult.value = '';
+                if (ownerMethod) ownerMethod.value = '';
+                circleOwnerShownRef = claimNow;
+            }
+            if (methodRow?.hidden) { const ownerMethod = document.getElementById('circle-owner-method'); if (ownerMethod) ownerMethod.value = ''; }
             showCircleStatus(result.activeElsewhere ? 'Circle: исследование идёт в другой вкладке.' : circleSummary(result));
             for (const id of ['circle-abandon-unknown', 'circle-close']) {
                 const button = document.getElementById(id);

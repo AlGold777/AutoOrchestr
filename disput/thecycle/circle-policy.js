@@ -37,7 +37,7 @@ function strategyRulesText({models,remaining,latestSummary}={}){
 function standardText(std){
  const s=std||KN().standardOf(null);
  let t='СТАНДАРТ ИССЛЕДОВАНИЯ: для VERIFIED_SOLUTION нужна запись проверки с независимостью не ниже '+s.independence+'.';
- if(s.level==='FORMALLY_VERIFIED')t+=' Для каждого утверждения из verifies нужен результат метода владельца PASS: спроси через WAIT_OWNER с claimRef и опиши в question, какой метод запустить.';
+ if(s.level==='FORMALLY_VERIFIED')t+=' Для утверждения из verifies нужен результат метода владельца PASS: спроси через WAIT_OWNER с claimRef (та же ревизия, что в записи проверки) и опиши в question, какой метод запустить.';
  return t;
 }
 function buildAnalystTask({task,summary,budget,schema,actions,verification,refs,models,remaining,latestSummary,knowledge,dynamics,analystModel,owner,standard}={}){
@@ -504,10 +504,14 @@ function createPolicy({registry,models=null,validateSchema=null,estimateCalls=nu
      else if(m[1]!==c.id||c.rev<Number(m[2]))errs.push('проверялась ревизия '+rec.claimRef+', а указано '+c.id+'@'+c.rev);
      else{
       // S4 (№3, №8): достигнутый уровень — FORMALLY_VERIFIED только по записи владельца с методом и PASS для этого id@rev и этого текста; слова модели уровень не меняют.
-      const own=(state.ownerEvidence||[]).filter(e=>e&&e.procedureRef&&e.claimId===m[1]&&e.claimRev===Number(m[2])).slice(-1)[0];
-      const formal=!!own&&own.result==='PASS'&&KN().normStatement(own.claim)===KN().normStatement(c.statement);
-      const reached=formal?'FORMALLY_VERIFIED':(rec.level||'EXPERT_SUPPORTED');
-      if(KN().levelRank(reached)<KN().levelRank(std.level))lacks.push('нет результата метода владельца PASS для '+rec.claimRef);
+      // Решает последняя привязанная запись владельца с выводом (result) для этого id@rev и этого текста; запись без result не входит.
+      const own=(state.ownerEvidence||[]).filter(e=>e&&e.result&&e.claimId===m[1]&&e.claimRev===Number(m[2])&&KN().normStatement(e.claim)===KN().normStatement(c.statement)).slice(-1)[0];
+      if(own&&own.result==='FAIL')lacks.push('последний вывод владельца по '+rec.claimRef+' — опровергает');
+      else{
+       const formal=!!own&&own.result==='PASS'&&!!own.procedureRef;
+       const reached=formal?'FORMALLY_VERIFIED':(rec.level||'EXPERT_SUPPORTED');
+       if(KN().levelRank(reached)<KN().levelRank(std.level))lacks.push('нет результата метода владельца PASS для '+rec.claimRef);
+      }
      }
     }
     if((rec.taskVersion||1)!==curTaskVersion(state))errs.push('проверка выполнена для версии задачи '+(rec.taskVersion||1)+', действует '+curTaskVersion(state));

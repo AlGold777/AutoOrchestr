@@ -126,7 +126,7 @@ test('формальный стандарт: запись проверки пл�
 test('формальный стандарт: FAIL владельца — PARTIAL_COMPLETE', async () => {
   const { res } = await formalRun({ input: { procedureRef: 'pytest', result: 'FAIL', text: 'тесты упали' } });
   assert.equal(res.state.lastDecision.reason, 'PARTIAL_COMPLETE');
-  assert.match(errors(res), /нет результата метода владельца PASS для k1@1/);
+  assert.match(errors(res), /последний вывод владельца по k1@1 — опровергает/);
 });
 
 test('формальный стандарт: последняя запись с методом решает', async () => {
@@ -219,7 +219,7 @@ test('запрос аналитика: строка о стандарте; дл�
   assert.match(text(DEFAULT), /СТАНДАРТ ИССЛЕДОВАНИЯ/);
   assert.match(text(DEFAULT), /FRESH_TAB_OTHER_MODEL/);
   assert.ok(!text(DEFAULT).includes('результат метода владельца PASS'));
-  assert.match(text(FORMAL), /Для каждого утверждения из verifies нужен результат метода владельца PASS: спроси через WAIT_OWNER с claimRef и опиши в question, какой метод запустить/);
+  assert.match(text(FORMAL), /Для утверждения из verifies нужен результат метода владельца PASS: спроси через WAIT_OWNER с claimRef \(та же ревизия, что в записи проверки\) и опиши в question, какой метод запустить/);
   assert.match(text(DIFF), /DIFFERENT_MODEL/);
 });
 
@@ -234,6 +234,8 @@ test('страницы: список стандарта, поля метода �
     assert.ok(html.indexOf('circle-owner-method') > html.indexOf('circle-owner-input'), f);
   }
   const js = read('results.js');
+  assert.match(js, /resultRow\.hidden = !bound;[\s\S]*?ownerResult\.value = ''/);
+  assert.match(js, /circleOwnerShownRef/);
   assert.match(js, /document\.getElementById\('circle-standard'\)/);
   assert.match(js, /standard: document\.getElementById\('circle-standard'\)/);
   assert.match(js, /FORMALLY_VERIFIED/);
@@ -265,4 +267,30 @@ test('вывод владельца без метода: запись созда
   const e = (await x.store.load(r.researchId)).ownerEvidence[0];
   assert.deepEqual({ r: e.result, p: e.procedureRef, t: e.text, c: e.claimId }, { r: 'FAIL', p: undefined, t: '', c: 'k1' });
   assert.match(analystTexts(x).pop(), /вывод: опровергает/);
+});
+
+// Доработка: решает последняя привязанная запись владельца с выводом.
+async function twoInputs(standard, first, second) {
+  const x = await fixture({ models: THREE, workSchema: work2, verifierAnswers: [verdict()],
+    analystAnswers: [verifyDS(), waitOwner({ claimRef: 'k1@1' }), waitOwner({ claimRef: 'k1@1' }), complete(sup(2, 3))] });
+  const r = await x.runner.start({ task: 'Solve it', maxCalls: 30, standard });
+  await x.runner.resume(r.researchId, { ownerInput: first });
+  return x.runner.resume(r.researchId, { ownerInput: second });
+}
+
+test('формальный стандарт: PASS с методом, затем FAIL без метода — PARTIAL_COMPLETE с причиной', async () => {
+  const res = await twoInputs('formal', GOOD, { result: 'FAIL' });
+  assert.equal(res.state.lastDecision.reason, 'PARTIAL_COMPLETE');
+  assert.match(errors(res), /последний вывод владельца по k1@1 — опровергает/);
+});
+
+test('стандарт по умолчанию: последний вывод владельца FAIL блокирует VERIFIED_SOLUTION', async () => {
+  const res = await twoInputs('fresh-tab', { result: 'PASS' }, { result: 'FAIL' });
+  assert.equal(res.state.lastDecision.reason, 'PARTIAL_COMPLETE');
+  assert.match(errors(res), /последний вывод владельца по k1@1 — опровергает/);
+});
+
+test('формальный стандарт: FAIL, затем PASS с методом — VERIFIED_SOLUTION', async () => {
+  const res = await twoInputs('formal', { result: 'FAIL' }, GOOD);
+  assert.equal(res.state.finalStatus, 'VERIFIED_SOLUTION');
 });
