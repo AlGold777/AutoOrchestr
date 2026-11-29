@@ -55,6 +55,9 @@
       if (own(r, 'standard') && !K.isStandard(r.standard)) throw new Error('RESTORE_REFERENCE_INVALID');
       // S5: итог в копии — своей формы; копия без него восстанавливается как раньше.
       if (own(r, 'finalPublication') && !K.isPublication(r.finalPublication)) throw new Error('RESTORE_REFERENCE_INVALID');
+      // S5: итог допустим только у завершённого исследования с итоговым статусом; запись владельца — версия задачи целая, не меньше 1.
+      if (own(r, 'finalPublication') && !(r.phase === 'COMPLETED' && ['VERIFIED_SOLUTION', 'PARTIAL'].includes(r.finalStatus))) throw new Error('RESTORE_REFERENCE_INVALID');
+      if ((r.ownerEvidence || []).some(e => e && e.taskVersion !== undefined && !(Number.isSafeInteger(e.taskVersion) && e.taskVersion >= 1))) throw new Error('RESTORE_REFERENCE_INVALID');
       try { K.fold(snapshot.stores.packets.filter(p => p.researchId === r.researchId), r.taskVersions, r.ownerEvidence); }
       catch (error) {
         if (error?.code === 'KNOWLEDGE_FORMAT_UNSUPPORTED') throw new Error('RESTORE_KNOWLEDGE_UNSUPPORTED');

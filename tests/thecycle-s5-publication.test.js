@@ -95,9 +95,14 @@ test('сборка: SUPPORTED с needsReassessment и с последним FAIL
 test('восстановление: итог сохраняется, копия без него принимается, неверная форма отклоняется', () => {
   const pub = { text: 'x=1', composedFrom: [{ claimId: 'k1', rev: 1, hash: HASH }], unverifiedParts: [{ kind: 'obligation', id: 'o1', rev: 1, text: 't' }], level: 'FORMALLY_VERIFIED', method: 'm' };
   const snap = (patch) => ({ format: 'thecycle-idb-snapshot', version: 1, databaseVersion: 1,
-    stores: { research: [{ researchId: 'r', stateVersion: 0, phase: 'COMPLETED', activeRunId: null, ...patch }], control: [], runs: [], events: [], packets: [] } });
+    stores: { research: [{ researchId: 'r', stateVersion: 0, phase: 'COMPLETED', finalStatus: 'VERIFIED_SOLUTION', activeRunId: null, ...patch }], control: [], runs: [], events: [], packets: [] } });
   assert.deepEqual(validate(snap({ finalPublication: pub })).stores.research[0].finalPublication, pub);
   assert.equal(validate(snap({})).stores.research.length, 1);
+  for (const patch of [{ phase: 'PAUSED' }, { finalStatus: 'CANCELLED' }, { finalStatus: undefined }]) {
+    assert.throws(() => validate(snap({ finalPublication: pub, ...patch })), /RESTORE_REFERENCE_INVALID/);
+  }
+  assert.throws(() => validate(snap({ ownerEvidence: [{ basisId: 'o', taskVersion: 0 }] })), /RESTORE_REFERENCE_INVALID/);
+  assert.equal(validate(snap({ ownerEvidence: [{ basisId: 'o', taskVersion: 2 }, { basisId: 'p' }] })).stores.research.length, 1);
   for (const bad of [null, 'x', { ...pub, text: 5 }, { ...pub, composedFrom: [{ claimId: 'k1', rev: 1, hash: 'zz' }] }, { ...pub, unverifiedParts: [{ kind: 'x', id: 'a', rev: 1, text: '' }] }, { ...pub, level: 'MAGIC' }, { ...pub, method: 5 }]) {
     assert.throws(() => validate(snap({ finalPublication: bad })), /RESTORE_REFERENCE_INVALID/);
   }
@@ -148,4 +153,35 @@ test('страницы: итог показывается через textContent
     const html = read(f);
     assert.match(html, /<label for="circle-owner-method">Метод проверки \(команда, файл или ссылка на результат, чтобы повторить\)<\/label>/, f);
   }
+});
+
+test('формальный уровень: владельца спросили после перевода в SUPPORTED (ревизия 2) — VERIFIED_SOLUTION', async () => {
+  const x = await mk([verifyDS(), waitOwner({ claimRef: 'k1@2', knowledge: sup(2, 3) }), json({ action: 'COMPLETE', reason: 'ok', refs: [REF], verifies: 'k1' })]);
+  const r = await x.runner.start({ task: 'Solve it', maxCalls: 30, standard: 'formal' });
+  assert.equal(r.state.lastDecision.reason, 'WAIT_OWNER');
+  const res = await x.runner.resume(r.researchId, { ownerInput: GOOD });
+  assert.equal(res.state.finalStatus, 'VERIFIED_SOLUTION');
+  assert.equal(res.state.finalPublication.level, 'FORMALLY_VERIFIED');
+  assert.equal(res.state.finalPublication.method, GOOD.procedureRef);
+  assert.equal((await x.store.load(r.researchId)).ownerEvidence[0].taskVersion, 1);
+});
+
+test('FAIL владельца на ревизии 1 действует для того же текста на ревизии 2', async () => {
+  const x = await mk([verifyDS(), waitOwner({ claimRef: 'k1@1' }), complete(sup(2, 3))]);
+  const r = await x.runner.start({ task: 'Solve it', maxCalls: 30 });
+  const res = await x.runner.resume(r.researchId, { ownerInput: { result: 'FAIL' } });
+  assert.equal(res.state.lastDecision.reason, 'PARTIAL_COMPLETE');
+  assert.match((res.state.lastDecision.detail.errors || []).join(' '), /опровергает/);
+  const owner = [ev('owner-1', 'PASS'), { ...ev('owner-2', 'FAIL'), claimRev: 1 }];
+  assert.deepEqual(K.composePartial(K.fold(packets(), [], owner), owner).composedFrom, []);
+});
+
+test('запись владельца другой версии задачи не засчитывается; версия пишется в запись', () => {
+  const e = (taskVersion, result) => ({ claimId: 'k1', claim: 'x=1', result, ...(taskVersion ? { taskVersion } : {}) });
+  assert.equal(K.lastOwnerResult([e(1, 'PASS')], 'k1', 'x=1', 1).result, 'PASS');
+  assert.equal(K.lastOwnerResult([e(0, 'PASS')], 'k1', 'x=1', 1).result, 'PASS');
+  assert.equal(K.lastOwnerResult([e(1, 'PASS')], 'k1', 'x=1', 2), null);
+  assert.equal(K.lastOwnerResult([e(1, 'FAIL'), e(2, 'PASS')], 'k1', ' x=1 ', 2).result, 'PASS');
+  assert.equal(K.currentTaskVersion({}), 1);
+  assert.equal(K.currentTaskVersion({ taskVersions: [{ taskVersion: 2 }, { taskVersion: 3 }] }), 3);
 });

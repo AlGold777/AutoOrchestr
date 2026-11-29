@@ -37,7 +37,7 @@ function strategyRulesText({models,remaining,latestSummary}={}){
 function standardText(std){
  const s=std||KN().standardOf(null);
  let t='СТАНДАРТ ИССЛЕДОВАНИЯ: для VERIFIED_SOLUTION нужна запись проверки с независимостью не ниже '+s.independence+'.';
- if(s.level==='FORMALLY_VERIFIED')t+=' Для утверждения из verifies нужен результат метода владельца PASS: спроси через WAIT_OWNER с claimRef (та же ревизия, что в записи проверки) и опиши в question, какой метод запустить.';
+ if(s.level==='FORMALLY_VERIFIED')t+=' Для утверждения из verifies нужен результат метода владельца PASS: спроси через WAIT_OWNER с claimRef (текущая ревизия этого утверждения; текст не меняй) и опиши в question, какой метод запустить.';
  return t;
 }
 function buildAnalystTask({task,summary,budget,schema,actions,verification,refs,models,remaining,latestSummary,knowledge,dynamics,analystModel,owner,standard}={}){
@@ -504,8 +504,8 @@ function createPolicy({registry,models=null,validateSchema=null,estimateCalls=nu
      else if(m[1]!==c.id||c.rev<Number(m[2]))errs.push('проверялась ревизия '+rec.claimRef+', а указано '+c.id+'@'+c.rev);
      else{
       // S4 (№3, №8): достигнутый уровень — FORMALLY_VERIFIED только по записи владельца с методом и PASS для этого id@rev и этого текста; слова модели уровень не меняют.
-      // Решает последняя привязанная запись владельца с выводом (result) для этого id@rev и этого текста; запись без result не входит.
-      const own=KN().lastOwnerResult(state.ownerEvidence,m[1],Number(m[2]),c.statement);
+      // Решает последняя запись владельца с выводом (result) для этого утверждения и текста в текущей версии задачи (ревизия не важна); запись без result не входит.
+      const own=KN().lastOwnerResult(state.ownerEvidence,m[1],c.statement,KN().currentTaskVersion(state));
       if(own&&own.result==='FAIL')lacks.push('последний вывод владельца по '+rec.claimRef+' — опровергает');
       else{
        const formal=!!own&&own.result==='PASS'&&!!own.procedureRef;

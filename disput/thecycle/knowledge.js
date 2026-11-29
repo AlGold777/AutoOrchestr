@@ -303,12 +303,14 @@
     for (const ch of normStatement(text)) for (const code of [ch.codePointAt(0)]) { h ^= code & 0xff; h = Math.imul(h, 0x01000193) >>> 0; h ^= code >>> 8; h = Math.imul(h, 0x01000193) >>> 0; }
     return h.toString(16).padStart(8, '0');
   };
-  // Последняя привязанная запись владельца с выводом для этого id@rev и этого текста; запись без вывода не входит.
-  const lastOwnerResult = (ownerEvidence, id, rev, statement) => (ownerEvidence || [])
-    .filter((e) => e && e.result && e.claimId === id && e.claimRev === rev && normStatement(e.claim) === normStatement(statement)).slice(-1)[0] || null;
+  // Версия задачи исследования: последняя из taskVersions, иначе 1.
+  const currentTaskVersion = (state) => { const v = (state && state.taskVersions) || []; return v.length ? v[v.length - 1].taskVersion : 1; };
+  // Последняя запись владельца с выводом для этого утверждения и текста в данной версии задачи; ревизия не важна, запись без вывода не входит.
+  const lastOwnerResult = (ownerEvidence, id, statement, taskVersion) => (ownerEvidence || [])
+    .filter((e) => e && e.result && e.claimId === id && (e.taskVersion === undefined ? 1 : e.taskVersion) === taskVersion && normStatement(e.claim) === normStatement(statement)).slice(-1)[0] || null;
   // Действующая проверка утверждения (общая для закрытия владельцем): SUPPORTED, не помечено на пересмотр, последний вывод владельца не FAIL.
   const claimStands = (s, c, ownerEvidence) => c.status === 'SUPPORTED' && !(s.needsReassessment || []).includes('claim:' + c.id)
-    && lastOwnerResult(ownerEvidence, c.id, c.rev, c.statement)?.result !== 'FAIL';
+    && lastOwnerResult(ownerEvidence, c.id, c.statement, s.taskVersion)?.result !== 'FAIL';
   const entryOf = (c) => ({ claimId: c.id, rev: c.rev, hash: textHash(c.statement) });
   const PUB_CAP = 4000;
   function composePartial(s, ownerEvidence) {
@@ -323,7 +325,7 @@
     && p.unverifiedParts.every((u) => isObj(u) && ['claim', 'obligation'].includes(u.kind) && typeof u.id === 'string' && Number.isSafeInteger(u.rev) && typeof u.text === 'string' && (u.kind === 'obligation' || typeof u.status === 'string'))
     && (p.level === undefined || LEVEL_ORDER.includes(p.level)) && (p.method === undefined || typeof p.method === 'string');
 
-  const api = Object.freeze({ FORMAT, OWNER_INPUT_MAX, PROCEDURE_MAX, STANDARDS, DEFAULT_STANDARD_KEY, INDEPENDENCE_ORDER, LEVEL_ORDER, independenceRank, levelRank, standardByKey, standardOf, isStandard, normStatement, textHash, lastOwnerResult, claimStands, entryOf, composePartial, isPublication, normalizeOwnerInput, KnowledgeError, refusalId, applyDelta, applyTaskVersion, fold, emptyState, openObligations, partialBases, load, projection });
+  const api = Object.freeze({ FORMAT, OWNER_INPUT_MAX, PROCEDURE_MAX, STANDARDS, DEFAULT_STANDARD_KEY, INDEPENDENCE_ORDER, LEVEL_ORDER, independenceRank, levelRank, standardByKey, standardOf, isStandard, normStatement, textHash, currentTaskVersion, lastOwnerResult, claimStands, entryOf, composePartial, isPublication, normalizeOwnerInput, KnowledgeError, refusalId, applyDelta, applyTaskVersion, fold, emptyState, openObligations, partialBases, load, projection });
   root.TheCycleKnowledge = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

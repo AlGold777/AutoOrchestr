@@ -138,15 +138,14 @@ test('формальный стандарт: последняя запись с 
   assert.equal(res.state.lastDecision.reason, 'PARTIAL_COMPLETE');
 });
 
-test('формальный стандарт: PASS для старой ревизии — PARTIAL_COMPLETE', async () => {
+test('формальный стандарт: PASS владельца на прежней ревизии при том же тексте засчитывается (правило уточнено в S5)', async () => {
   const x = await fixture({ models: THREE, workSchema: work2, verifierAnswers: [verdict()],
     analystAnswers: [waitOwner({ claimRef: 'k1@1', knowledge: kn(1) }), verifyDS(kn(2)), complete(sup(3, 4))] });
   const r = await x.runner.start({ task: 'Solve it', maxCalls: 30, standard: 'formal' });
   assert.equal(r.state.lastDecision.reason, 'WAIT_OWNER');
   const res = await x.runner.resume(r.researchId, { ownerInput: GOOD });
   assert.equal((await rec(x, res, 4)).claimRef, 'k1@2');
-  assert.equal(res.state.lastDecision.reason, 'PARTIAL_COMPLETE');
-  assert.match(errors(res), /нет результата метода владельца PASS для k1@2/);
+  assert.equal(res.state.finalStatus, 'VERIFIED_SOLUTION');
 });
 
 test('слова проверяющего о запуске тестов уровень не поднимают', async () => {
@@ -219,7 +218,7 @@ test('запрос аналитика: строка о стандарте; дл�
   assert.match(text(DEFAULT), /СТАНДАРТ ИССЛЕДОВАНИЯ/);
   assert.match(text(DEFAULT), /FRESH_TAB_OTHER_MODEL/);
   assert.ok(!text(DEFAULT).includes('результат метода владельца PASS'));
-  assert.match(text(FORMAL), /Для утверждения из verifies нужен результат метода владельца PASS: спроси через WAIT_OWNER с claimRef \(та же ревизия, что в записи проверки\) и опиши в question, какой метод запустить/);
+  assert.match(text(FORMAL), /Для утверждения из verifies нужен результат метода владельца PASS: спроси через WAIT_OWNER с claimRef \(текущая ревизия этого утверждения; текст не меняй\) и опиши в question, какой метод запустить/);
   assert.match(text(DIFF), /DIFFERENT_MODEL/);
 });
 

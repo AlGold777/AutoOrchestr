@@ -645,7 +645,7 @@
             state.task = input.text;
           } else {
             const evidence = state.ownerEvidence || [];
-            const entry = { basisId: 'owner-' + (evidence.length + 1), text: input.text, cycleId: state.lastCommittedPacket, stateVersion: state.stateVersion };
+            const entry = { basisId: 'owner-' + (evidence.length + 1), taskVersion: versions.length ? versions[versions.length - 1].taskVersion : 1, text: input.text, cycleId: state.lastCommittedPacket, stateVersion: state.stateVersion };
             if (binding) Object.assign(entry, binding, { result: input.result, ...(input.procedureRef ? { procedureRef: input.procedureRef } : {}) });
             state.ownerEvidence = [...evidence, entry];
           }
