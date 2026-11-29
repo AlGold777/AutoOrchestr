@@ -176,7 +176,8 @@
           let next;
           try {
             next = await store.decide(fence, { expectedVersion: state.stateVersion, action: decision.action, reason: decision.reason,
-              pipelineRef: decision.pipelineRef, detail: decision.detail, finalStatus: decision.finalStatus, verificationRecord: decision.verificationRecord });
+              pipelineRef: decision.pipelineRef, detail: decision.detail, finalStatus: decision.finalStatus, verificationRecord: decision.verificationRecord,
+              ...(decision.finalPublication ? { finalPublication: decision.finalPublication } : {}) });
           } catch (error) {
             if (!['INVALID_DECISION_DETAIL', 'INVALID_FINAL_STATUS'].includes(error?.code)) throw error;
             decision = { action: 'PAUSE', reason: 'DECISION_RECORD_INVALID' };
@@ -398,8 +399,14 @@
         const state = await safeState(researchId);
         if (state.phase !== 'PAUSED' || state.activeRunId || state.lastDecision?.reason !== 'PARTIAL_COMPLETE') throw fail('CLOSE_NOT_ALLOWED');
         const fence = await owned(researchId);
+        // S5: итог частичного закрытия собирает код по знаниям; не загрузились — закрытие не блокируется, итога нет.
+        let finalPublication;
+        try {
+          const K = root.TheCycleKnowledge || (typeof require === 'function' ? require('./knowledge.js') : null);
+          if (K && state.lastCommittedPacket) finalPublication = K.composePartial(await K.load(store, state, state.lastCommittedPacket), state.ownerEvidence);
+        } catch (_) { finalPublication = undefined; }
         const next = await store.decide(fence, { expectedVersion: state.stateVersion, action: 'COMPLETE', reason: 'OWNER_CLOSED_PARTIAL',
-          finalStatus: 'PARTIAL', ...(state.lastDecision.detail ? { detail: state.lastDecision.detail } : {}) });
+          finalStatus: 'PARTIAL', ...(finalPublication ? { finalPublication } : {}), ...(state.lastDecision.detail ? { detail: state.lastDecision.detail } : {}) });
         await releaseIfSettled(next);
         return result(next, 'COMPLETED', { reason: 'OWNER_CLOSED_PARTIAL' });
       } finally { busy = false; }

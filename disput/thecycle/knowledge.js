@@ -297,7 +297,33 @@
   // Исследование без стандарта (создано до S4) читается как умолчание.
   const standardOf = (state) => (isStandard(state?.standard) ? copy(state.standard) : copy(STANDARDS[DEFAULT_STANDARD_KEY].value));
 
-  const api = Object.freeze({ FORMAT, OWNER_INPUT_MAX, PROCEDURE_MAX, STANDARDS, DEFAULT_STANDARD_KEY, INDEPENDENCE_ORDER, LEVEL_ORDER, independenceRank, levelRank, standardByKey, standardOf, isStandard, normStatement, normalizeOwnerInput, KnowledgeError, refusalId, applyDelta, applyTaskVersion, fold, emptyState, openObligations, partialBases, load, projection });
+  // S5 (№12, №2): публикуемый итог собирает код. Хеш — FNV-1a по нормализованному тексту (не криптография).
+  const textHash = (text) => {
+    let h = 0x811c9dc5;
+    for (const ch of normStatement(text)) for (const code of [ch.codePointAt(0)]) { h ^= code & 0xff; h = Math.imul(h, 0x01000193) >>> 0; h ^= code >>> 8; h = Math.imul(h, 0x01000193) >>> 0; }
+    return h.toString(16).padStart(8, '0');
+  };
+  // Последняя привязанная запись владельца с выводом для этого id@rev и этого текста; запись без вывода не входит.
+  const lastOwnerResult = (ownerEvidence, id, rev, statement) => (ownerEvidence || [])
+    .filter((e) => e && e.result && e.claimId === id && e.claimRev === rev && normStatement(e.claim) === normStatement(statement)).slice(-1)[0] || null;
+  // Действующая проверка утверждения (общая для закрытия владельцем): SUPPORTED, не помечено на пересмотр, последний вывод владельца не FAIL.
+  const claimStands = (s, c, ownerEvidence) => c.status === 'SUPPORTED' && !(s.needsReassessment || []).includes('claim:' + c.id)
+    && lastOwnerResult(ownerEvidence, c.id, c.rev, c.statement)?.result !== 'FAIL';
+  const entryOf = (c) => ({ claimId: c.id, rev: c.rev, hash: textHash(c.statement) });
+  const PUB_CAP = 4000;
+  function composePartial(s, ownerEvidence) {
+    const claims = Object.values(s.claims).sort((a, b) => (a.id < b.id ? -1 : 1));
+    const ok = claims.filter((c) => claimStands(s, c, ownerEvidence));
+    const rest = claims.filter((c) => !ok.includes(c)).map((c) => ({ kind: 'claim', id: c.id, rev: c.rev, status: c.status, text: String(c.statement || '').slice(0, PUB_CAP) }));
+    const open = openObligations(s).map((o) => ({ kind: 'obligation', id: o.id, rev: o.rev, text: String(o.statement || o.text || '').slice(0, PUB_CAP) }));
+    return { text: ok.map((c) => String(c.statement || '')).join('\n'), composedFrom: ok.map(entryOf), unverifiedParts: [...rest, ...open] };
+  }
+  const isPublication = (p) => isObj(p) && typeof p.text === 'string' && Array.isArray(p.composedFrom) && Array.isArray(p.unverifiedParts)
+    && p.composedFrom.every((e) => isObj(e) && typeof e.claimId === 'string' && Number.isSafeInteger(e.rev) && e.rev >= 1 && /^[0-9a-f]{8}$/.test(e.hash || ''))
+    && p.unverifiedParts.every((u) => isObj(u) && ['claim', 'obligation'].includes(u.kind) && typeof u.id === 'string' && Number.isSafeInteger(u.rev) && typeof u.text === 'string' && (u.kind === 'obligation' || typeof u.status === 'string'))
+    && (p.level === undefined || LEVEL_ORDER.includes(p.level)) && (p.method === undefined || typeof p.method === 'string');
+
+  const api = Object.freeze({ FORMAT, OWNER_INPUT_MAX, PROCEDURE_MAX, STANDARDS, DEFAULT_STANDARD_KEY, INDEPENDENCE_ORDER, LEVEL_ORDER, independenceRank, levelRank, standardByKey, standardOf, isStandard, normStatement, textHash, lastOwnerResult, claimStands, entryOf, composePartial, isPublication, normalizeOwnerInput, KnowledgeError, refusalId, applyDelta, applyTaskVersion, fold, emptyState, openObligations, partialBases, load, projection });
   root.TheCycleKnowledge = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

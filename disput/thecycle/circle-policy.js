@@ -489,7 +489,7 @@ function createPolicy({registry,models=null,validateSchema=null,estimateCalls=nu
    const std=KN().standardOf(state);
    const proven=rec&&rec.verdict==='VERIFIED'&&rec.checks.every(c=>c.result==='PASS')&&
     rec.checks.some(c=>c.id===COVERS_TASK.id&&c.result==='PASS');
-   const lacks=[];
+   const lacks=[];let publication=null;
    if(proven){
     // P6: VERIFIED_SOLUTION только по реестру знаний: проверка относится к ревизии конкретного утверждения, стандарт исследования действующий.
     const errs=[];const c=d.verifies?knownClaims[d.verifies]:null;
@@ -505,11 +505,12 @@ function createPolicy({registry,models=null,validateSchema=null,estimateCalls=nu
      else{
       // S4 (№3, №8): достигнутый уровень — FORMALLY_VERIFIED только по записи владельца с методом и PASS для этого id@rev и этого текста; слова модели уровень не меняют.
       // Решает последняя привязанная запись владельца с выводом (result) для этого id@rev и этого текста; запись без result не входит.
-      const own=(state.ownerEvidence||[]).filter(e=>e&&e.result&&e.claimId===m[1]&&e.claimRev===Number(m[2])&&KN().normStatement(e.claim)===KN().normStatement(c.statement)).slice(-1)[0];
+      const own=KN().lastOwnerResult(state.ownerEvidence,m[1],Number(m[2]),c.statement);
       if(own&&own.result==='FAIL')lacks.push('последний вывод владельца по '+rec.claimRef+' — опровергает');
       else{
        const formal=!!own&&own.result==='PASS'&&!!own.procedureRef;
        const reached=formal?'FORMALLY_VERIFIED':(rec.level||'EXPERT_SUPPORTED');
+       publication={text:c.statement,composedFrom:[KN().entryOf(c)],unverifiedParts:[],level:reached,...(reached==='FORMALLY_VERIFIED'&&own?.procedureRef?{method:own.procedureRef}:{})};
        if(KN().levelRank(reached)<KN().levelRank(std.level))lacks.push('нет результата метода владельца PASS для '+rec.claimRef);
       }
      }
@@ -521,7 +522,7 @@ function createPolicy({registry,models=null,validateSchema=null,estimateCalls=nu
     if(KN().independenceRank(rec.independence)<KN().independenceRank(std.independence))lacks.unshift('независимость '+rec.independence+', требуется '+std.independence);
    }
    if(proven&&!lacks.length)
-    return {action:'COMPLETE',reason:'ANALYST_COMPLETE',finalStatus:'VERIFIED_SOLUTION',verificationRecord:true,detail};
+    return {action:'COMPLETE',reason:'ANALYST_COMPLETE',finalStatus:'VERIFIED_SOLUTION',verificationRecord:true,detail,...(publication?{finalPublication:publication}:{})};
    // F5: COMPLETE без доказанной проверки не закрывает прогон: пауза с лучшим результатом, закрывает только владелец.
    return stop('PARTIAL_COMPLETE',lacks);
   }

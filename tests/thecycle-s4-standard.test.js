@@ -230,7 +230,7 @@ test('страницы: список стандарта, поля метода �
     assert.match(html, /<input id="circle-owner-method" type="text" maxlength="500">/, f);
     assert.match(html, /<select id="circle-owner-result">\s*<option value="">—<\/option>\s*<option value="PASS">Подтверждает<\/option>\s*<option value="FAIL">Опровергает<\/option>\s*<\/select>/, f);
     assert.match(html, /<label for="circle-owner-result">Вывод по утверждению<\/label>/, f);
-    assert.match(html, /<label for="circle-owner-method">Метод проверки<\/label>/, f);
+    assert.match(html, /<label for="circle-owner-method">Метод проверки \(команда, файл или ссылка на результат, чтобы повторить\)<\/label>/, f);
     assert.ok(html.indexOf('circle-owner-method') > html.indexOf('circle-owner-input'), f);
   }
   const js = read('results.js');

@@ -126,7 +126,7 @@
 | S2 Малые и тестовая оснастка | 14, 15 | `circle-runtime.js` (`knowledgeRefusalBlock`), `tests/thecycle-legacy-runner.js` и шесть наборов | пауза не скрывается; блок сокращается; все тесты зелёные |
 | S3 Независимость | 1, 4, 9, 17 | `circle-policy.js` (`workCost`, verify, `checkRef`, `ANALYST_PROMPT`), `basic-adapter.js` (`newTabByModel`), `knowledge.js`, `state-store.js` (`analystModel`), `circle-runtime.js`, `results.js` (мост), тесты | тесты №1, №4, №9, №17 зелёные |
 | S4 Стандарт и уровни (выполнено) | 7, 8, 3 | `circle-policy.js`, `state-store.js` (`createResearch`), UI-страницы | тесты №3, №7, №8; без выбора — умолчание |
-| S5 Публикуемый результат | 12, 2 | `circle-policy.js` (COMPLETE), `knowledge.js`, `circle-runtime.js` (финальный запрос) | тесты №12 зелёные |
+| S5 Публикуемый результат (выполнено) | 12, 2 | `circle-policy.js` (COMPLETE), `controller.js` (закрытие), `knowledge.js`, `state-store.js`, `restore-service.js`, `results.js`; запроса модели нет, итог собирает код | тесты №12 зелёные |
 | S6 Методы, манифест, откат | 5, 11, 10 | `knowledge.js`, `circle-context.js`, `circle-policy.js` (динамика, `rollbackPoint`) | тесты №5, №10, №11 зелёные |
 | S7 Закрытие | 16 | `TheCycle-board.md`, `intel-layer-fixes.md` | полный прогон тестов, версия в `manifest.json` совпадает, доска обновлена |
 

@@ -8971,13 +8971,24 @@ document.addEventListener('click', (event) => {
             pauseReason: result.pauseReason, lastDecision: result.lastDecision,
             // Вопрос аналитика владельцу виден рядом с полем ответа.
             ownerQuestion: result.pauseReason === 'WAIT_OWNER' ? { question: result.lastDecision?.detail?.question, claimRef: result.lastDecision?.detail?.claimRef } : undefined,
-            standard: result.state?.standard,
+            standard: result.state?.standard, finalStatus: result.state?.finalStatus, finalPublication: result.state?.finalPublication,
             lastOutcome: result.outcomes?.at(-1), result: result.report?.answers, closeCopy: result.closeCopy
         });
         const circleErrorText = (error) => ({
             CIRCLE_ACTIVE_ELSEWHERE: 'исследование идёт в другой вкладке.',
             THECYCLE_RESTORE_IN_PROGRESS: 'идёт восстановление из резервной копии. Повторите после него.'
         }[String(error?.message || error)] || String(error?.message || error));
+        // Публикуемый итог (S5): VERIFIED_SOLUTION — текст, уровень, метод; частичное закрытие — «Проверено» и «Не проверено». Только текст, без разметки.
+        const circlePublicationText = (state) => {
+            const p = state?.finalPublication;
+            if (!p || typeof p !== 'object') return '';
+            const level = { EXPERT_SUPPORTED: 'экспертная проверка', FORMALLY_VERIFIED: 'формальная проверка' };
+            if (state.finalStatus === 'VERIFIED_SOLUTION') {
+                return `${p.text}\n\nПроверено: ${level[p.level] || p.level || ''}${p.method ? `\nМетод: ${p.method}` : ''}`;
+            }
+            const unverified = (p.unverifiedParts || []).map((u) => `- ${u.kind === 'obligation' ? 'обязательство' : 'утверждение'} ${u.id}: ${u.text}`).join('\n');
+            return `Проверено:\n${p.text || '—'}\n\nНе проверено:\n${unverified || '—'}`;
+        };
         // An outcome left unknown by Stop or a reload: the two human choices appear next to Status.
         let circleOwnerShownRef = '';
         const showCircleResult = (result) => {
@@ -8997,7 +9008,9 @@ document.addEventListener('click', (event) => {
                 circleOwnerShownRef = claimNow;
             }
             if (methodRow?.hidden) { const ownerMethod = document.getElementById('circle-owner-method'); if (ownerMethod) ownerMethod.value = ''; }
-            showCircleStatus(result.activeElsewhere ? 'Circle: исследование идёт в другой вкладке.' : circleSummary(result));
+            const publication = circlePublicationText(result.state);
+            showCircleStatus(result.activeElsewhere ? 'Circle: исследование идёт в другой вкладке.'
+                : (publication ? `${publication}\n\n${JSON.stringify(circleSummary(result), null, 2)}` : circleSummary(result)));
             for (const id of ['circle-abandon-unknown', 'circle-close']) {
                 const button = document.getElementById(id);
                 const unknown = result.unknown || result.pauseReason === 'UNKNOWN_DISPATCH_AFTER_RELOAD' || result.outcomes?.at(-1)?.reason === 'UNKNOWN_DISPATCH_AFTER_RELOAD';

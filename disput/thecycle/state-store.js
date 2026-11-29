@@ -591,7 +591,7 @@
     }
     const ownerBinding = (researchId) => read(async (s) => computeOwnerBinding(s, await mustState(s, researchId)));
 
-    async function decide(token, { expectedVersion, action, pipelineRef, reason, detail, finalStatus, verificationRecord, reevaluate = false, ownerInput } = {}) {
+    async function decide(token, { expectedVersion, action, pipelineRef, reason, detail, finalStatus, verificationRecord, reevaluate = false, ownerInput, finalPublication } = {}) {
       if (!['CONTINUE', 'PAUSE', 'COMPLETE', 'RESUME'].includes(action)) throw fail('INVALID_DECISION');
       // P3: дельта знаний идёт отдельно от детали решения и записывается в пакет вместе с решением.
       let knowledgeDelta;
@@ -600,6 +600,7 @@
       // S1: ввод владельца проверяется до любого изменения; только при продолжении.
       const input = knowledgeApi()?.normalizeOwnerInput(ownerInput) || null;
       if (input && action !== 'RESUME') throw Object.assign(new Error('CIRCLE_INPUT_INVALID'), { code: 'CIRCLE_INPUT_INVALID' });
+      if (finalPublication !== undefined && (finalStatus === undefined || !knowledgeApi()?.isPublication(finalPublication))) throw fail('INVALID_FINAL_STATUS');
       if (finalStatus !== undefined && (!FINAL_STATUSES.includes(finalStatus) || action !== 'COMPLETE' ||
           (finalStatus === 'VERIFIED_SOLUTION' && verificationRecord !== true))) throw fail('INVALID_FINAL_STATUS');
       return write(async (s) => {
@@ -675,6 +676,8 @@
           if (cleanedDetail !== undefined) { const { schema: _s, verificationRecord: _v, ...light } = cleanedDetail; state.lastDecision.detail = copy(light); }
         }
         if (finalStatus !== undefined) state.finalStatus = finalStatus;
+        // S5: итог пишется один раз при финальном статусе и дальше не меняется.
+        if (finalStatus !== undefined && finalPublication !== undefined && state.finalPublication === undefined) state.finalPublication = copy(finalPublication);
         if (action === 'RESUME') state.stopRequested = false;
         state.phase = action === 'COMPLETE' ? 'COMPLETED' : action === 'PAUSE' ? 'PAUSED' : resumeTo;
         // No decision here asserts mathematical proof.
