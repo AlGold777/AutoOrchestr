@@ -671,6 +671,19 @@ describe('Custom engine output check', () => {
     expect(own.prompt).toContain('Формат ответа:\nСформируй карту и замечания');
   });
 
+  test('the automatic request saved as the own one sends the same text: no label or format twice', () => {
+    const output = { form: 'Сформируй карту', sections: ['Карта'] };
+    const item = { label: 'Раунд 1 · A', text: 'ответ A' };
+    ['previous', [{ step: 'r1' }]].forEach((input) => {
+      const steps = [{ ref: 'r1', kind: 'round', input: 'none', models: ['A'] }, { ref: 'r2', kind: 'round', task: 'x', input, output, models: ['B'] }];
+      const { template } = Engine.previewPrompt({ task: 'T', steps, stepIndex: 1, modelName: 'B' });
+      const step = Engine.normalizeSteps(steps)[1];
+      const inputMode = input === 'previous' ? 'previous' : 'sources';
+      const built = (model) => Engine.buildPrompt({ task: 'T', step, model, input: [item], inputMode, output });
+      expect(built({ ...step.models[0], promptTemplate: template })).toBe(built(step.models[0]));
+    });
+  });
+
   test('a declared artifact whose pointer is missing is missing_artifact; the rejected attempt makes no version', async () => {
     const { send } = transport({ A: ['{"correctedMap": {}}', '{"correctedMap": {"nodes": ["M1"]}, "auditFindings": ["F1"]}'] });
     const result = await Engine.run({ task: 'T', send, steps: [{ ref: 'r1', kind: 'round', input: 'none', output: {

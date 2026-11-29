@@ -822,6 +822,80 @@
     });
   }
 
+  // A run from round R<n>: nothing of the earlier steps runs or is read. Returns { steps, end, files } built from the
+  // assembled steps (they are not changed), or null when the round has no step to run.
+  // - the steps start at that round; its participants get the request of the run (the task) instead of their own one,
+  //   with no input, and the files of the previous round as their input files;
+  // - the later steps lose the sources, owner documents and versions that name a dropped step;
+  // - an artifact line that began in a dropped step begins at its first kept revision, and the later sources follow it;
+  // - `end`: the End sources of the schema among the kept steps; null (the engine's own choice) when none of them is left.
+  function fromRound(schema, steps, round) {
+    const rounds = (Array.isArray(schema?.steps) ? schema.steps : []).filter((step) => isObject(step) && step.kind === 'round');
+    const at = steps.findIndex((step) => step.kind !== 'owner' && step.round === round);
+    if (at < 0) return null;
+    const kept = clone(steps.slice(at));
+    const refs = new Set(kept.map((step) => step.ref));
+    const files = clone(rounds[round - 2]?.files || []);
+    const dropped = (ref) => !refs.has(ref);
+    const lineKey = (line) => JSON.stringify([line.step, line.participant, line.id]);
+    // The key of a line that began in a dropped step → the lines it goes on as in the kept steps.
+    const moved = new Map();
+    const rewrite = (source) => {
+      if (typeof source === 'string') return dropped(source) ? [] : [source];
+      if (!source.artifact) return dropped(source.step) ? [] : [source];
+      const creator = isObject(source.version) ? source.version : null;
+      const version = creator && !dropped(creator.step) ? creator : 'latest';
+      if (!dropped(source.artifact.step)) return [{ ...source, version }];
+      let lines = moved.get(lineKey(source.artifact)) || [];
+      if (version !== 'latest') lines = [lines.find((line) => line.step === version.step && line.participant === version.participant) || lines[0]].filter(Boolean);
+      return lines.map((line) => ({ ...source, artifact: { ...line }, version }));
+    };
+    kept.forEach((step, index) => {
+      if (index === 0) {
+        step.input = 'none';
+        const own = new Set((step.files || []).map((file) => file.id));
+        const added = files.filter((file) => !own.has(file.id));
+        if (added.length) step.files = [...(step.files || []), ...clone(added)];
+        step.models.forEach((model) => {
+          delete model.input;
+          delete model.requestInput;
+          model.promptTemplate = '{задача}';
+        });
+      }
+      if (Array.isArray(step.input)) step.input = step.input.flatMap(rewrite);
+      (step.models || []).forEach((model) => { if (Array.isArray(model.input)) model.input = model.input.flatMap(rewrite); });
+      if (step.document && dropped(step.document)) step.document = null;
+      // Parallel revisers of one step each begin their own line: the step sees only the lines of the earlier steps.
+      const begun = [];
+      const authors = step.kind === 'owner' ? [{ id: OWNER_PARTICIPANT, holder: step }]
+        : (step.models || []).map((model) => ({ id: idOf(model), holder: model.settingsMode === 'explicit' || model.output != null ? model : step, model }));
+      // One output of the step may be shared by several participants: each of them gets its own copy before the change.
+      authors.forEach((author) => {
+        const output = author.holder.output;
+        if (!output?.artifacts?.some((item) => item.revisionOf && dropped(item.revisionOf.artifact.step))) return;
+        const own = clone(output);
+        own.artifacts.forEach((item) => {
+          if (!item.revisionOf || !dropped(item.revisionOf.artifact.step)) return;
+          const old = item.revisionOf.artifact;
+          const next = moved.get(lineKey(old))?.[0];
+          if (next) { item.revisionOf.artifact = { ...next }; return; }
+          delete item.revisionOf;
+          begun.push([lineKey(old), { step: step.ref, participant: author.id, id: item.id }]);
+        });
+        if (author.holder === step && author.model) author.model.output = own;
+        else author.holder.output = own;
+      });
+      begun.forEach(([key, line]) => moved.set(key, [...(moved.get(key) || []), line]));
+    });
+    const sources = endSources(schema);
+    const end = sources.flatMap((source) => {
+      if (source.artifact === undefined) return dropped(source.step) ? [] : [source];
+      if (!dropped(source.step)) return [source];
+      return (moved.get(lineKey({ ...source, id: source.artifact })) || []).map((line) => ({ step: line.step, participant: line.participant, artifact: line.id }));
+    });
+    return { steps: kept, end: sources.length && !end.length ? null : end, files };
+  }
+
   // Remarks about a valid schema that do not block it (the author decides): [{ path, message }]. Three patterns that lose
   // the author's intent silently: a participant's own task replaces the step's task; an owner answer that no later step
   // reads (an owner step at the end may close the schema); a placeholder instead of a text.
@@ -956,7 +1030,7 @@
 
   const describeErrors = (errors) => errors.map((error) => (error.path ? `${error.path}: ${error.message}` : error.message)).join('; ');
 
-  const api = Object.freeze({ SCHEMA_VERSION, SUPPORTED_VERSIONS, ORIGINS, DEFAULTS, pick, resolveFields, defaultInputOf, assemble, resolveRun, endSources, toSettings, toCanvas, validate, warnings, roundAssignments, addToRound, describeErrors });
+  const api = Object.freeze({ SCHEMA_VERSION, SUPPORTED_VERSIONS, ORIGINS, DEFAULTS, pick, resolveFields, defaultInputOf, assemble, resolveRun, endSources, fromRound, toSettings, toCanvas, validate, warnings, roundAssignments, addToRound, describeErrors });
   root.BasicSchema = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

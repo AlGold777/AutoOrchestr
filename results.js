@@ -5390,6 +5390,16 @@ document.addEventListener('click', (event) => {
                     fileBlob: stored, previewKind: image ? 'image' : textual ? 'text' : 'download', downloadName: file.name }, choices: [], cancelText: 'Закрыть' });
             } catch (error) { showNotification(`Файл «${file.name}» не открыт: ${error?.message || error}`, 'warn'); }
         };
+        // A file added to a pipeline stays in its schema after «Add»; after «No» (or Escape) only until the extension is reloaded.
+        const askKeepInputFiles = async (next, before = []) => {
+            const added = next.filter((file) => !before.some((item) => item.id === file.id));
+            if (!added.length) return;
+            if (!window.ChoiceDialog) throw new Error('окно выбора не загружено (results/choice-dialog.js)');
+            const name = String(pipelineStore.active || getPipelineHeaderName() || '').trim();
+            const answer = await window.ChoiceDialog.ask({ title: `Save artefact in "${name}" ?`, message: added.map((file) => file.name).join('\n'),
+                choices: [{ value: 'no', label: 'No' }, { value: 'add', label: 'Add' }], cancelText: false });
+            if (answer !== 'add') await window.BasicInputFiles.createTemporaryList().add(added.map((file) => file.id));
+        };
         const removeBasicInputFile = async (file, scope) => {
             if (pipelineRunActive) return;
             const ref = scope.ref;
@@ -5521,6 +5531,7 @@ document.addEventListener('click', (event) => {
                 const added = [];
                 try {
                     for (const file of files) added.push(await store.put(file));
+                    await askKeepInputFiles(added);
                     if (pipelineRunActive || pipeline !== draftPlanStorageKey()) throw new Error('Схема или состояние прогона изменились');
                     await setCustomRoundSetting(ref, 'files', [...existing, ...added]);
                     syncBasicInputCanvas();
@@ -6198,7 +6209,7 @@ document.addEventListener('click', (event) => {
             const circleSchemaSelect = document.getElementById('circle-schema-select');
             if (circleSchemaSelect) circleSchemaSelect.disabled = disabled;
                 pipelinePanel
-                .querySelectorAll('.model-input-checkbox, .role-selector, .model-participant-add, .model-participant-remove, .pipeline-round-add-model-btn, #pipeline-add-round-btn, .pipeline-round-delete-btn, #removeRoundBtn, #pipeline-add-btn, #pipeline-save-btn, #pipeline-delete-btn, #pipeline-import-btn')
+                .querySelectorAll('.model-input-checkbox, .role-selector, .model-participant-add, .model-participant-remove, .pipeline-round-add-model-btn, .pipeline-round-run-btn, #pipeline-add-round-btn, .pipeline-round-delete-btn, #removeRoundBtn, #pipeline-add-btn, #pipeline-save-btn, #pipeline-delete-btn, #pipeline-import-btn')
                 .forEach((el) => {
                     el.disabled = disabled;
                 });
@@ -7879,7 +7890,7 @@ document.addEventListener('click', (event) => {
             }
         });
         window.dispatchEvent(new Event('thecycle:basic-bridge-ready'));
-        const runCustomFromPage = async ({ task, resumeRecord = null, forceNewTabs = false, deferEnd = null }) => {
+        const runCustomFromPage = async ({ task, resumeRecord = null, forceNewTabs = false, deferEnd = null, fromRound = null }) => {
             // A new run closes the End window of the previous one (its run is already over, see endRunEarly).
             closeOpenEndWindow?.();
             const engine = window.CustomEngine;
@@ -7889,7 +7900,16 @@ document.addEventListener('click', (event) => {
                 showNotification(`Basic: схема не запущена. ${describeSchemaErrors(built.errors)}`, 'error');
                 return false;
             }
-            const steps = built.steps;
+            let steps = built.steps;
+            // A run from round R<n>: the earlier rounds are neither run nor read, the composer and its files stay as they are.
+            // A resumed run keeps the mark of its record (its steps are already cut).
+            let partialRun = resumeRecord?.partialRun || null;
+            if (!resumeRecord && fromRound) {
+                const cut = window.BasicSchema.fromRound(built.schema, built.steps, fromRound);
+                if (!cut) { showNotification(`Basic: в R${fromRound} нет моделей.`, 'warn'); return false; }
+                steps = cut.steps;
+                partialRun = { round: fromRound, end: cut.end };
+            }
             // Owner windows name a step by its title and a participant by its label; the id stays only when nothing else is known.
             const stepTitleOf = (ref) => String(built.schema?.steps?.find((item) => item.ref === ref)?.title || '').trim() || ref;
             const participantLabelOf = (ref, id) => String(built.schema?.steps?.find((item) => item.ref === ref)?.models?.find((model) => (model.id ?? model.name) === id)?.label || '').trim() || id;
@@ -7948,7 +7968,7 @@ document.addEventListener('click', (event) => {
                 try {
                     if (!window.BasicInputFiles || !window.BasicFileDelivery) throw new Error('Модули входных файлов не загружены. Перезагрузите страницу.');
                     inputFileStore = window.BasicInputFiles.createStore();
-                    preparedGlobalAttachments = resumeRecord ? (resumeRecord.attachments || []) : await buildAttachmentPayload();
+                    preparedGlobalAttachments = resumeRecord ? (resumeRecord.attachments || []) : partialRun ? [] : await buildAttachmentPayload();
                     inputFilePayloads = resumeRecord
                         ? await inputFileStore.getRun(resumeRecord.runId)
                         : await window.BasicInputFiles.resolve(steps, { store: inputFileStore, available: preparedGlobalAttachments });
@@ -7992,7 +8012,7 @@ document.addEventListener('click', (event) => {
                 if (runEndedEarly) return;
                 runEndedEarly = true;
                 stallWatch?.stop();
-                clearPromptAttachments();
+                if (!partialRun) clearPromptAttachments();
                 if (customAbortController === runAbort) customAbortController = null;
                 if (activePipelineRunContext === runContext) activePipelineRunContext = null;
                 pipelineRunActive = false;
@@ -8013,6 +8033,7 @@ document.addEventListener('click', (event) => {
             let composerBackup = '';
             const record = resumeRecord || window.CustomRunRecord?.createRun?.({ runId: runContext.pipelineRunId, pipelineName: customPipelineName(), task, steps }) || null;
             if (record && !resumeRecord) record.taskBrief = taskBrief;
+            if (record && partialRun) record.partialRun = partialRun;
             if (record) {
                 record.finishedAt = null;
                 record.stopReason = '';
@@ -8101,7 +8122,7 @@ document.addEventListener('click', (event) => {
 
                 return {
                     schema: built.schema,
-                    steps: built.steps,
+                    steps,
                     runSettings: { semiAuto, maxAttempts: engine.DEFAULT_ATTEMPTS, runMaxWords: built.run.maxWords ?? null },
                     state: { ...state, chatBindings: { ...chatBindings } },
                     current,
@@ -8165,9 +8186,12 @@ document.addEventListener('click', (event) => {
             frameRecord = record;
             syncDocumentFrames();
             if (!resumeRecord) {
-                composerBackup = getModeratorDispatchText();
-                clearModeratorComposer();
+                if (!partialRun) {
+                    composerBackup = getModeratorDispatchText();
+                    clearModeratorComposer();
+                }
                 appendModeratorFeedEntry(task, { pipelineRunId: runContext.pipelineRunId });
+                if (partialRun) appendBasicRunLine(`Прогон с R${partialRun.round}`);
             }
             // Canvas progress from the engine's own events: a round is canvas-rN, an owner step its ref.
             // The step index is the position in `steps`.
@@ -8208,7 +8232,7 @@ document.addEventListener('click', (event) => {
                 // A resumed run takes its files from the record of the run, never from the composer of the page (R05).
                 const attachments = resumeRecord
                     ? (Array.isArray(resumeRecord.attachments) ? resumeRecord.attachments : [])
-                    : (preparedGlobalAttachments || await buildAttachmentPayload());
+                    : (preparedGlobalAttachments || (partialRun ? [] : await buildAttachmentPayload()));
                 // The files of a new run go into its record, so a resume sends the same bytes (V08).
                 if (record && !resumeRecord && window.CustomRunRecord.setAttachments(record, attachments) === false) {
                     showNotification(`Basic: файлы прогона (${attachments.length}) слишком велики для записи и в ней не сохранены; продолжить этот прогон с файлами будет нельзя.`, 'warn');
@@ -8614,7 +8638,7 @@ document.addEventListener('click', (event) => {
                         return answer;
                     },
                     // The sources of the End step (BasicSchema.endSources): the documents or answers the End window shows.
-                    end: window.BasicSchema.endSources(built.schema),
+                    end: partialRun ? partialRun.end : window.BasicSchema.endSources(built.schema),
                     // The End step: the run is over, its final documents are shown in one window until the owner closes it.
                     provideEnd: async ({ items = [], stopReason, stopDetail = '' }) => {
                         // Without the window module the end notice stays: the run is not stopped by a missing window.
@@ -8773,7 +8797,7 @@ document.addEventListener('click', (event) => {
                     // Stop while a pause dialog was open: close it, the run is over.
                     if (customDecisionOpen) { customDecisionOpen = false; cancelConfirmBtn?.click?.(); }
                     if (pendingOwnerAsks?.resolve) { const pending = pendingOwnerAsks; pendingOwnerAsks = null; ownerAskDialog?.close?.(); pending.resolve([]); }
-                    clearPromptAttachments();
+                    if (!partialRun) clearPromptAttachments();
                     pipelineRunActive = false;
                     customAbortController = null;
                     activePipelineRunContext = null;
@@ -8782,6 +8806,31 @@ document.addEventListener('click', (event) => {
                     updateDebateButtonsUi();
                 }
             }
+        };
+        // ▶ at the number of a round: the run starts at this round with the request typed here (BasicSchema.fromRound).
+        const startRunFromRound = async (round) => {
+            const busy = () => pipelineRunActive || circlePageRunner || theCycleHeld;
+            if (!round || !isCustomEnginePipeline()) return false;
+            if (busy()) { showNotification('Pipeline already running', 'warn'); return false; }
+            // First, while the click's user activation is still fresh.
+            requestDocumentsAccess();
+            const built = buildBasicRun(draftPlanForCanvas(getActiveDraftPlan()));
+            if (built.errors.length) {
+                showNotification(`Basic: схема не запущена. ${describeSchemaErrors(built.errors)}`, 'error');
+                return false;
+            }
+            const cut = window.BasicSchema.fromRound(built.schema, built.steps, round);
+            if (!cut) { showNotification(`Basic: в R${round} нет моделей.`, 'warn'); return false; }
+            const files = (cut.steps[0].files || []).map((file) => file.name).join(', ');
+            const task = String(await askChoiceDialog({
+                title: `Запуск с R${round}`,
+                message: files ? `Артефакты: ${files}` : `Артефактов на R${round - 1} нет.`,
+                textInput: { label: 'Запрос', required: true },
+                choices: [{ value: 'run', label: 'Запустить' }],
+                cancelText: 'Отмена'
+            }) || '').trim();
+            if (!task || busy()) return false;
+            return runCustomFromPage({ task, fromRound: round });
         };
         // An explicitly edited request can omit the task or incoming answers by design. Show every
         // such request, with the not-yet-produced input marked, before allowing the Basic run to start.
@@ -9929,6 +9978,20 @@ document.addEventListener('click', (event) => {
                 const canAddModel = editable && (custom || draft) && usesBasicCanvas() && !pipelineRunActive;
                 addModelBtn.hidden = !canAddModel;
                 addModelBtn.disabled = !canAddModel;
+                // «▶» right of the number of R2 and later: a run of Basic from this round on.
+                let runBtn = label.querySelector('.pipeline-round-run-btn');
+                if (!runBtn) {
+                    runBtn = document.createElement('button');
+                    runBtn.type = 'button';
+                    runBtn.className = 'pipeline-round-run-btn';
+                    runBtn.textContent = '▶';
+                    label.appendChild(runBtn);
+                }
+                runBtn.title = `Запустить с R${round}`;
+                runBtn.setAttribute('aria-label', runBtn.title);
+                const canRunFrom = round > 1 && editable && isCustomEnginePipeline() && !pipelineRunActive;
+                runBtn.hidden = !canRunFrom;
+                runBtn.disabled = !canRunFrom;
             });
         };
 
@@ -10353,13 +10416,20 @@ document.addEventListener('click', (event) => {
             revokeLater();
             if (notifyAlways) showNotification(savedMessage);
         };
+        // A file added for one session is not written to a schema file.
+        const withoutTemporaryFiles = async (text) => {
+            let ids = [];
+            try { ids = await window.BasicInputFiles.createTemporaryList().all(); } catch (_) { return text; }
+            const value = JSON.parse(text);
+            return window.BasicInputFiles.removeFiles(value, ids) ? `${JSON.stringify(value, null, 2)}\n` : text;
+        };
         const exportBasicSchema = async () => {
             const built = buildBasicExport();
             if (!built.ok) {
                 showNotification(`Экспорт не выполнен. ${describeSchemaErrors(built.errors)}`, 'warn');
                 return;
             }
-            await downloadSchemaText(built.text, built.fileName, built.unreadable
+            await downloadSchemaText(await withoutTemporaryFiles(built.text), built.fileName, built.unreadable
                 ? `Сохранённая схема выгружена как есть в Загрузки/Схемы: ${built.fileName}. Она не проходит проверку: ${built.unreadable}`
                 : `Схема сохранена в Загрузки/Схемы: ${built.fileName}`, Boolean(built.unreadable));
         };
@@ -10394,7 +10464,7 @@ document.addEventListener('click', (event) => {
             const tail = built.skipped.length
                 ? `\n${built.skipped.map((entry) => `«${entry.name}»: ${entry.errors.map((error) => (error.path ? `${error.path}: ${error.message}` : error.message)).join('; ')}`).join('\n')}`
                 : '';
-            await downloadSchemaText(built.text, built.fileName,
+            await downloadSchemaText(await withoutTemporaryFiles(built.text), built.fileName,
                 `Каталог сохранён в Загрузки/Схемы: ${built.fileName} (схем: ${built.count}${built.skipped.length ? `, не выгружено: ${built.skipped.length}` : ''}).${tail}`, true);
         };
 
@@ -10773,8 +10843,23 @@ document.addEventListener('click', (event) => {
             if (changed) await persistPipelineStore();
         };
 
+        // The files added for one session are taken out of the saved pipelines at the first load after a reload of the extension.
+        const dropExpiredInputFiles = async () => {
+            if (pipelineStoreUnreadable || !window.BasicInputFiles) return;
+            try {
+                const list = window.BasicInputFiles.createTemporaryList();
+                const expired = await list.expired();
+                if (!expired.length) return;
+                if (window.BasicInputFiles.removeFiles(pipelineStore.pipelines, expired) && !(await persistPipelineStore())) return;
+                await list.drop(expired);
+                const store = window.BasicInputFiles.createStore();
+                await Promise.all(expired.map((id) => store.remove(id)));
+            } catch (error) { console.warn('[RESULTS] Temporary input files are not removed', error); }
+        };
+
         const initPipelineList = async () => {
             await readPipelineStore();
+            await dropExpiredInputFiles();
             if (isPageReloadNavigation()) pipelineStore.draftPlans = {};
             ensureDefaultPipelinePresets();
             await seedBuiltinSchemas();
@@ -11177,6 +11262,7 @@ document.addEventListener('click', (event) => {
                         store: window.BasicInputFiles.createStore(), validateBatch: window.BasicInputFiles.validateBatch,
                         notify: (message) => showNotification(message, 'error'),
                         onChange: async (files) => {
+                            await askKeepInputFiles(files, Array.isArray(saved.files) ? saved.files : initialFiles);
                             const settings = getCustomCardSettings();
                             if (!settings[ref]) settings[ref] = {};
                             const current = { ...(settings[ref][fileParticipantId] || saved), files };
@@ -11772,6 +11858,7 @@ document.addEventListener('click', (event) => {
                             store: window.BasicInputFiles.createStore(), validateBatch: window.BasicInputFiles.validateBatch,
                             notify: (message) => showNotification(message, 'error'),
                             onChange: async (files) => {
+                                await askKeepInputFiles(files, getCustomControls().find((item) => item.step.ref === ref)?.step.files || []);
                                 const list = getCustomControls().map((item) => item.step.ref === ref
                                     ? { ...item, step: { ...item.step, files } }
                                     : item);
@@ -11825,7 +11912,11 @@ document.addEventListener('click', (event) => {
                             files: getCustomRoundSettings()[`r${round}`]?.files || [], disabled: pipelineRunActive,
                             store: window.BasicInputFiles.createStore(), validateBatch: window.BasicInputFiles.validateBatch,
                             notify: (message) => showNotification(message, 'error'),
-                            onChange: async (files) => { await setCustomRoundSetting(`r${round}`, 'files', files); syncBasicInputCanvas(); }
+                            onChange: async (files) => {
+                                await askKeepInputFiles(files, getCustomRoundSettings()[`r${round}`]?.files || []);
+                                await setCustomRoundSetting(`r${round}`, 'files', files);
+                                syncBasicInputCanvas();
+                            }
                         });
                     } catch (error) { showNotification(`Хранилище входных файлов недоступно: ${error?.message || error}`, 'error'); }
                 }
@@ -11855,6 +11946,13 @@ document.addEventListener('click', (event) => {
                 event.preventDefault();
                 event.stopPropagation();
                 if (usesBasicCanvas()) void addModelToRound(Number(roundAdd.closest('.stage-column[data-round]')?.dataset.round || 0));
+                return;
+            }
+            const roundRun = event.target?.closest?.('.pipeline-round-run-btn');
+            if (roundRun && pipelinePanel.contains(roundRun)) {
+                event.preventDefault();
+                event.stopPropagation();
+                void startRunFromRound(Number(roundRun.closest('.stage-column[data-round]')?.dataset.round || 0));
                 return;
             }
             const participantAction = event.target?.closest?.('[data-participant-add], [data-participant-remove], [data-participant-switch]');

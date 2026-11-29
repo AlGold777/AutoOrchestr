@@ -1714,9 +1714,11 @@
       : [{ label: 'Вход', text: PLACEHOLDER[modeOf(spec)] || PLACEHOLDER.previous }];
     const prompt = buildPrompt({ task, step, model, input, inputMode: modeOf(spec), ownerAnswers: [],
       askInstruction: semiAuto ? askInstruction : '', output: outputOf(step, model) });
+    // The template is the text a saved own request replaces: the run itself labels the answers put in place of {вход} and adds
+    // the format of the answer, so neither is part of it.
     const template = typeof model.promptTemplate === 'string' && model.promptTemplate.trim() ? model.promptTemplate
       : buildPrompt({ task: '{задача}', step, model, input: input.length ? [{ label: 'Вход', text: '{вход}' }] : [],
-        inputMode: modeOf(spec), output: outputOf(step, model) });
+        inputMode: modeOf(spec) }).replace(/(?:Ответ 1|Вход):\n\{вход\}/, '{вход}');
     return { label: stepLabel(step), inputMode: modeOf(spec), prompt, template, transportLines: TRANSPORT_LINES.slice(),
       requestDiagnostics: requestDiagnostics({ model, hasInput: null }),
       instructions: { task: text(task), stepTask: model.task ?? step.task, extra: model.extra || '', askInstruction: askOf(model, semiAuto ? askInstruction : '') } };

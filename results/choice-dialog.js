@@ -4,6 +4,7 @@
 // document { kind: 'read' } shows a text to read with an optional comment; document { kind: 'form' } shows a questionnaire
 // (window.OwnerAsk) and gives its answer in answerFormat ('text' or 'json').
 // folder { name, onPick } shows the row «Папка документов» with the name of the folder; onPick() gives the new name or null.
+// cancelText false: the window has the choice buttons only; Escape still cancels.
 // hint: a promise of text lines, shown above the buttons when ready; it does not change the answer.
 // Texts are written with textContent only.
 (function initChoiceDialog(root) {
@@ -176,10 +177,12 @@
         actions.append(button);
         submits.push(button);
       });
-      const cancel = el(doc, 'button', 'choice-dialog-cancel', String(cancelText ?? (mode === 'readOnly' ? 'Закрыть' : 'Отмена')));
-      cancel.type = 'button';
-      cancel.addEventListener('click', () => finish(null));
-      actions.append(cancel);
+      if (cancelText !== false) {
+        const cancel = el(doc, 'button', 'choice-dialog-cancel', String(cancelText ?? (mode === 'readOnly' ? 'Закрыть' : 'Отмена')));
+        cancel.type = 'button';
+        cancel.addEventListener('click', () => finish(null));
+        actions.append(cancel);
+      }
       dialog.append(actions);
       const refresh = () => {
         const valid = isValid();

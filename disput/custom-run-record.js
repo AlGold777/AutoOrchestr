@@ -386,6 +386,7 @@
       version: record.version || 1, resumable: canResume(record),
       runId: record.runId, pipelineName: record.pipelineName, startedAt: record.startedAt, finishedAt: record.finishedAt,
       stopReason: record.stopReason, task: textOf(record, record.taskRef), steps: record.steps,
+      ...(record.partialRun ? { partialRun: record.partialRun } : {}),
       texts: serialize(record).texts,
       artifacts: (record.artifacts || []).map((entry) => ({ ...entry, pointer: entry.content?.pointer ?? '', text: textOf(record, entry.content?.answerRef) })),
       snapshot,
