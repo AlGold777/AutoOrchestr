@@ -29,7 +29,7 @@ async function paused(analystAnswers, opts = {}) {
 test('запись с claimRef: блок в запросе аналитика, SUPPORTED принят', async () => {
   const { x, r } = await paused([wait({ claimRef: 'k1@1' }), supportByOwner()]);
   assert.equal(r.state.lastDecision.detail.claimRef, 'k1@1');
-  const res = await x.runner.resume(r.researchId, { ownerInput: { text: 'Да, x=1 верно, проверил сам.' } });
+  const res = await x.runner.resume(r.researchId, { ownerInput: { text: 'Да, x=1 верно, проверил сам.', result: 'PASS' } });
   const st = await x.store.load(r.researchId);
   assert.deepEqual(st.ownerEvidence.map((e) => ({ id: e.basisId, c: e.claimId, rev: e.claimRev, claim: e.claim, cycle: e.cycleId, text: e.text })),
     [{ id: 'owner-1', c: 'k1', rev: 1, claim: 'x=1', cycle: 2, text: 'Да, x=1 верно, проверил сам.' }]);
@@ -63,7 +63,7 @@ test('после новой ревизии утверждения запись �
   const p1 = { cycleId: 1, knowledge: { knowledgeFormat: 1, claims: [{ id: 'k1', rev: 1, statement: 'A', status: 'CANDIDATE', basisRefs: [] }] } };
   const p2 = { cycleId: 2, knowledge: { knowledgeFormat: 1, claims: [{ id: 'k1', rev: 2, statement: 'A', status: 'CANDIDATE', basisRefs: [] }] } };
   const p3 = { cycleId: 3, knowledge: { knowledgeFormat: 1, bases: [b('owner-1', 1)], claims: [{ id: 'k1', rev: 3, statement: 'A', status: 'SUPPORTED', basisRefs: ['owner-1'] }] } };
-  const ev = (rev) => [{ basisId: 'owner-1', claimId: 'k1', claimRev: rev, claim: 'A' }];
+  const ev = (rev) => [{ basisId: 'owner-1', claimId: 'k1', claimRev: rev, claim: 'A', result: 'PASS' }];
   assert.throws(() => K.fold([p1, p2, p3], [], ev(1)), /WEAK_BASIS/);
   assert.equal(K.fold([p1, p2, p3], [], ev(2)).claims.k1.status, 'SUPPORTED');
 });

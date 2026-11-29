@@ -48,7 +48,7 @@
 
 ### 7. Стандарт достаточности до первого расхода (§3.4)
 - Суть: «достаточно» определяется неявно (E1, число циклов).
-- Решение: `research.state.standard` задаётся владельцем при создании: `{level: EXPERT_SUPPORTED|FORMALLY_VERIFIED, independence: NOT_REQUIRED|DIFFERENT_MODEL|FRESH_SESSION|BLIND, maxVerifyCalls}`; умолчание — `EXPERT_SUPPORTED`/`FRESH_SESSION`. Меняется только с новой версией (запись `standardVersion`). Один выпадающий список и одно число на странице рядом с лимитом знаков; без стандарта до первого запроса прогон не стартует.
+- Решение: `research.state.standard` задаётся владельцем при создании: `{level: EXPERT_SUPPORTED|FORMALLY_VERIFIED, independence: NOT_REQUIRED|DIFFERENT_MODEL|FRESH_SESSION|BLIND, maxVerifyCalls}`; умолчание — `EXPERT_SUPPORTED`/`FRESH_SESSION`. Меняется только с новой версией (запись `standardVersion`). Один выпадающий список и одно число на странице рядом с лимитом знаков; без выбора действует умолчание.
 - Тест: стандарт `BLIND` при независимости `FRESH_SESSION` в записи — основание не засчитывается. Без правки падает: независимость фиксирована.
 - Живая: нет (кроме UI в P7).
 - Пересечения: P6, P5 (резерв по `maxVerifyCalls`).
@@ -125,7 +125,7 @@
 | S1 Ввод владельца (выполнено) | 13, 6 | `controller.js`, `state-store.js` (`ownerEvidence`, версия постановки), `circle-runtime.js` (`resume`), `pipeline_panel.html`, `result_new.html`, документы `agent-extension-pages-spec.md`, `basic-windows.md` | Resume с ответом и с новой постановкой; тесты №6, №13 зелёные |
 | S2 Малые и тестовая оснастка | 14, 15 | `circle-runtime.js` (`knowledgeRefusalBlock`), `tests/thecycle-legacy-runner.js` и шесть наборов | пауза не скрывается; блок сокращается; все тесты зелёные |
 | S3 Независимость | 1, 4, 9, 17 | `circle-policy.js` (`workCost`, verify, `checkRef`, `ANALYST_PROMPT`), `basic-adapter.js` (`newTabByModel`), `knowledge.js`, `state-store.js` (`analystModel`), `circle-runtime.js`, `results.js` (мост), тесты | тесты №1, №4, №9, №17 зелёные |
-| S4 Стандарт и уровни | 7, 8, 3 | `circle-policy.js`, `state-store.js` (`createResearch`), UI-страницы | тесты №3, №7, №8; без стандарта прогон не стартует |
+| S4 Стандарт и уровни (выполнено) | 7, 8, 3 | `circle-policy.js`, `state-store.js` (`createResearch`), UI-страницы | тесты №3, №7, №8; без выбора — умолчание |
 | S5 Публикуемый результат | 12, 2 | `circle-policy.js` (COMPLETE), `knowledge.js`, `circle-runtime.js` (финальный запрос) | тесты №12 зелёные |
 | S6 Методы, манифест, откат | 5, 11, 10 | `knowledge.js`, `circle-context.js`, `circle-policy.js` (динамика, `rollbackPoint`) | тесты №5, №10, №11 зелёные |
 | S7 Закрытие | 16 | `TheCycle-board.md`, `intel-layer-fixes.md` | полный прогон тестов, версия в `manifest.json` совпадает, доска обновлена |
@@ -139,7 +139,7 @@
 Прогоны остановлены (лимиты); всё ниже откладывается до возобновления и входит в P7 (G3) и P8:
 - №1: в `DISPATCH_RESPONSE` проверяющего `newTab:true`; запись проверки `FRESH_TAB_OTHER_MODEL`.
 - №13 и №6: на реальной странице при паузе `WAIT_OWNER` поле ответа и поле новой постановки; Resume принимает; следующий запрос аналитика содержит ответ.
-- №7: выпадающий список стандарта виден, без выбора прогон не стартует.
+- №7: выпадающий список стандарта виден, без выбора действует умолчание.
 - №12: COMPLETE `VERIFIED_SOLUTION` с `composedFrom` на реальном прогоне G3 (одна модель в последнем раунде схемы, `latest-summary`).
 Всё остальное проверяется тестами на данных.
 
@@ -170,3 +170,6 @@
 - №14, №15, №16 — как в проекте.
 
 Порядок: последовательно, один исполнитель за раз, в одной ветке: S2 → S3 → S1 → S4 → S5 → S6 → S7. Параллельно не вести: этапы делят `circle-policy.js`, `knowledge.js` и старые наборы тестов. Этап: тест, падающий без правки → правка → документы в том же коммите → независимая проверка → `scripts/agent/deliver.sh`. Доставку согласовать с сессией «TheCycle проекта контекст», пока идёт её исследование №2.
+- Уточнение к №7 (S4). Один словарь независимости: UNPROVEN < DIFFERENT_MODEL < FRESH_TAB_OTHER_MODEL; `FRESH_SESSION` не вводить. Формальный стандарт = FORMALLY_VERIFIED + FRESH_TAB_OTHER_MODEL. Нет ключа — умолчание, неизвестный ключ — `CIRCLE_INPUT_INVALID`.
+- Уточнение к №3 и №8 (S4). Запись проверки получает `level` и `standardVersion`; старая запись `standard:'E1'` читается как EXPERT_SUPPORTED версии 1. Слова модели уровень не меняют. FORMALLY_VERIFIED даёт последняя запись владельца с `procedureRef` и `result: PASS` для того же id@rev и текста.
+- Уточнение к №13 (S4, по возражению GPT к S1). Направление записи владельца задаёт владелец полем `result`: PASS — SUPPORTED, FAIL — REFUTED; запись без `result` — сведения, не основание. `procedureRef` допустим только вместе с `result`.

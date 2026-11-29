@@ -42,8 +42,9 @@
   function groundedStrong(b, ctx, target, claim) {
     if (!b || b.partial || !STRONG_KIND.includes(b.kind) || !claim) return false;
     if (b.kind === 'OWNER_EVIDENCE') {
-      // S1 (№13): запись владельца засчитывается, только если привязана к этому утверждению, к его тексту и ревизии из окна.
+      // S1 (№13): запись владельца засчитывается, только если её вывод (result) задаёт это направление и она привязана к этому утверждению, к его тексту и ревизии из окна.
       return (ctx?.ownerEvidence || []).some((e) => e && typeof e === 'object' && (e.basisId || e.id) === b.id && e.claimId === claim.id
+        && (GOOD_VERDICT[target] || []).includes(e.result)
         && typeof e.claim === 'string' && normStatement(e.claim) === normStatement(claim.statement)
         && Number.isSafeInteger(e.claimRev) && (claim.rev == null || e.claimRev >= claim.rev) && (claim.newRev == null || e.claimRev <= claim.newRev));
     }
@@ -249,8 +250,10 @@
     return null;
   }
 
-  // S1 (№6): ввод владельца при продолжении. null — ввода нет; неверный ввод — исключение до любого изменения состояния.
+  // S1 (№6), S4 (№13): ввод владельца при продолжении. null — ввода нет; неверный ввод — исключение до любого изменения состояния.
+  // result (вывод владельца по утверждению) можно без метода; procedureRef только с result; привязку к утверждению проверяет хранилище (ownerBinding).
   const OWNER_INPUT_MAX = 4000;
+  const PROCEDURE_MAX = 500;
   function normalizeOwnerInput(raw) {
     if (raw === undefined || raw === null) return null;
     const bad = (why) => Object.assign(new Error('CIRCLE_INPUT_INVALID'), { code: 'CIRCLE_INPUT_INVALID', detail: why });
@@ -259,13 +262,42 @@
     if (typeof text !== 'string') throw bad('текст не строка');
     if (raw.newTask !== undefined && typeof raw.newTask !== 'boolean') throw bad('флажок не boolean');
     if (text.length > OWNER_INPUT_MAX) throw bad('длиннее ' + OWNER_INPUT_MAX + ' знаков');
+    const empty = (v) => v === undefined || v === null || v === '';
+    if (!empty(raw.procedureRef) && typeof raw.procedureRef !== 'string') throw bad('метод не строка');
+    if (!empty(raw.result) && !['PASS', 'FAIL'].includes(raw.result)) throw bad('результат: PASS или FAIL');
+    const procedureRef = empty(raw.procedureRef) ? '' : raw.procedureRef.trim();
+    if (procedureRef.length > PROCEDURE_MAX) throw bad('метод длиннее ' + PROCEDURE_MAX + ' знаков');
+    const result = empty(raw.result) ? '' : raw.result;
+    if (procedureRef && !result) throw bad('метод даётся только вместе с результатом');
     const clean = text.trim();
+    if (raw.newTask === true && (procedureRef || result)) throw bad('метод и результат нельзя с новой постановкой');
     if (raw.newTask === true && !clean) throw bad('новая постановка без текста');
-    if (!clean) return null;
-    return { text: clean, newTask: raw.newTask === true };
+    if (!clean && !result) return null;
+    return { text: clean, newTask: raw.newTask === true, ...(procedureRef ? { procedureRef } : {}), ...(result ? { result } : {}) };
   }
 
-  const api = Object.freeze({ FORMAT, OWNER_INPUT_MAX, normalizeOwnerInput, KnowledgeError, refusalId, applyDelta, applyTaskVersion, fold, emptyState, openObligations, partialBases, load, projection });
+  // S4 (№7): стандарт исследования. Одна таблица для хранилища, политики и страницы. Порядок независимости и уровня — ниже.
+  const STANDARDS = Object.freeze({
+    'fresh-tab': Object.freeze({ label: 'Другая модель в новой вкладке', value: Object.freeze({ version: 1, level: 'EXPERT_SUPPORTED', independence: 'FRESH_TAB_OTHER_MODEL' }) }),
+    'different-model': Object.freeze({ label: 'Другая модель', value: Object.freeze({ version: 1, level: 'EXPERT_SUPPORTED', independence: 'DIFFERENT_MODEL' }) }),
+    formal: Object.freeze({ label: 'Формальная проверка методом владельца', value: Object.freeze({ version: 1, level: 'FORMALLY_VERIFIED', independence: 'FRESH_TAB_OTHER_MODEL' }) })
+  });
+  const DEFAULT_STANDARD_KEY = 'fresh-tab';
+  const INDEPENDENCE_ORDER = Object.freeze(['UNPROVEN', 'DIFFERENT_MODEL', 'FRESH_TAB_OTHER_MODEL']);
+  const LEVEL_ORDER = Object.freeze(['EXPERT_SUPPORTED', 'FORMALLY_VERIFIED']);
+  const independenceRank = (v) => INDEPENDENCE_ORDER.indexOf(v);
+  const levelRank = (v) => LEVEL_ORDER.indexOf(v);
+  // Ключ не задан — умолчание; неизвестный ключ — CIRCLE_INPUT_INVALID (исследование не создаётся).
+  function standardByKey(key) {
+    if (key === undefined || key === null) key = DEFAULT_STANDARD_KEY;
+    if (typeof key !== 'string' || !Object.prototype.hasOwnProperty.call(STANDARDS, key)) throw Object.assign(new Error('CIRCLE_INPUT_INVALID'), { code: 'CIRCLE_INPUT_INVALID', detail: 'стандарт' });
+    return copy(STANDARDS[key].value);
+  }
+  const isStandard = (v) => isObj(v) && Object.values(STANDARDS).some((s) => JSON.stringify(s.value) === JSON.stringify(v));
+  // Исследование без стандарта (создано до S4) читается как умолчание.
+  const standardOf = (state) => (isStandard(state?.standard) ? copy(state.standard) : copy(STANDARDS[DEFAULT_STANDARD_KEY].value));
+
+  const api = Object.freeze({ FORMAT, OWNER_INPUT_MAX, PROCEDURE_MAX, STANDARDS, DEFAULT_STANDARD_KEY, INDEPENDENCE_ORDER, LEVEL_ORDER, independenceRank, levelRank, standardByKey, standardOf, isStandard, normStatement, normalizeOwnerInput, KnowledgeError, refusalId, applyDelta, applyTaskVersion, fold, emptyState, openObligations, partialBases, load, projection });
   root.TheCycleKnowledge = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

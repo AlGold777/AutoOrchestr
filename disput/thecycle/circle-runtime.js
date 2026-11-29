@@ -252,6 +252,8 @@ function createCircleRunner({bridge,storage=root.chrome?.storage?.local,
         const known=K?await K.load(store,state,state.lastCommittedPacket):null;
         // S1: блок владельца и пометка о смене задачи входят в постоянную часть запроса (не режутся, при нехватке места — CIRCLE_CONTEXT_LIMIT).
         parts.owner=policyApi.ownerPartText(state,known?.needsReassessment?.length>0);
+        // S4: стандарт исследования — строка постоянной части запроса.
+        parts.standard=K?K.standardOf(state):undefined;
         // Knowledge gets at most 40% of the room. A short room first cuts the knowledge-refusal block to its minimum (code, ids), a pause only if that does not fit either.
         const layout=async minimal=>{
          const refusal=formatRefusal+(await knowledgeRefusalBlock(state,minimal));
@@ -424,8 +426,10 @@ async function drive({id,store,controller,observedGate,loadPipeline,schema,sessi
    await copyPaused(observedGate,id);
   }
  }
-  async function start({task,maxCalls=24,maxCallsPerCycle=maxCalls,maxPromptChars=48000,onProgress=()=>{},contextMode=null}={}){
+  async function start({task,maxCalls=24,maxCallsPerCycle=maxCalls,maxPromptChars=48000,onProgress=()=>{},contextMode=null,standard:standardKey}={}){
   if(running)throw Error('CIRCLE_ALREADY_RUNNING');
+  // S4 (№7): стандарт выбирается при создании; неизвестный ключ — отказ до любых действий.
+  const standard=(root.TheCycleKnowledge||(typeof require==='function'?require('./knowledge.js'):null)).standardByKey(standardKey);
    const parsed=contextApi.parseContextTask(task,contextMode);
    task=parsed.task;contextMode=parsed.mode;
   if(typeof task!=='string'||!task.trim()||task.length>10000||!pos(maxCalls)||maxCalls>10000||
@@ -467,7 +471,7 @@ async function drive({id,store,controller,observedGate,loadPipeline,schema,sessi
    if(session.stopRequested)return {researchId:id,outcomes,state:{phase:'PAUSED'},reason:'OWNER_STOP'};
     const saved={...cfg,analyst:parts.analyst||undefined,createdAt:new Date().toISOString(),database:active.database};
     await storage.set({[key(id)]:saved});
-   await store.createResearch({researchId:id,task,pipelineRef:ref,maxCalls,config:saved});created=true;
+   await store.createResearch({researchId:id,task,pipelineRef:ref,maxCalls,config:saved,standard});created=true;
    await storage.set({'thecycle.circle.latest':id});
    stopBeat=await startHeartbeat(id);await setPending(id,'ACTIVE');
    const {controller,observedGate}=parts.build();
@@ -522,6 +526,8 @@ async function drive({id,store,controller,observedGate,loadPipeline,schema,sessi
    let state=await store.load(id).catch(error=>{throw stored?error:Error('CIRCLE_RESEARCH_NOT_FOUND');});
    // Page storage may be gone (a research restored from the file backup): the state carries the same config.
    if(ownerInput&&state.phase!=='PAUSED')throw Error('CIRCLE_INPUT_INVALID');
+   // S4: вывод и метод владельца принимаются только при привязке к утверждению; проверка до подъёма лимита.
+   if(ownerInput?.result&&!(await store.ownerBinding(id)))throw Error('CIRCLE_INPUT_INVALID');
    const saved=stored?.schema?stored:state.config;
    if(!saved?.schema||!saved.pipelineRef||!Array.isArray(saved.models))throw Error('CIRCLE_RESEARCH_NOT_FOUND');
    stopBeat=await startHeartbeat(id);await setPending(id,'ACTIVE');

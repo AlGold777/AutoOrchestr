@@ -51,6 +51,8 @@
     // P3: записи знаний в пакетах должны сворачиваться; формат новее известного не активируется.
     const K = root.TheCycleKnowledge || (typeof require === 'function' ? require('./knowledge.js') : null);
     if (K) for (const r of snapshot.stores.research) {
+      // S4: стандарт исследования из копии должен быть из таблицы; без него — умолчание.
+      if (own(r, 'standard') && !K.isStandard(r.standard)) throw new Error('RESTORE_REFERENCE_INVALID');
       try { K.fold(snapshot.stores.packets.filter(p => p.researchId === r.researchId), r.taskVersions, r.ownerEvidence); }
       catch (error) {
         if (error?.code === 'KNOWLEDGE_FORMAT_UNSUPPORTED') throw new Error('RESTORE_KNOWLEDGE_UNSUPPORTED');

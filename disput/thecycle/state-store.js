@@ -104,13 +104,17 @@
     const write = (work) => tx(db, 'readwrite', work);
 
     // config: what the runner needs to continue the research (schema, models, limits); it travels with the file backup.
-    async function createResearch({ researchId, task, pipelineRef, maxCalls, config = null } = {}) {
+    async function createResearch({ researchId, task, pipelineRef, maxCalls, config = null, standard } = {}) {
+      const K = knowledgeApi();
+      // S4 (№7): стандарт пишется при создании и дальше не меняется; значение — только из таблицы стандартов.
+      if (standard !== undefined && !(K && K.isStandard(standard))) throw fail('INVALID_RESEARCH');
       if (![researchId, task, pipelineRef].every(str) || !pos(maxCalls) ||
           (config !== null && (typeof config !== 'object' || Array.isArray(config)))) throw fail('INVALID_RESEARCH');
       const state = {
         researchId, task, pipelineRef, stateVersion: 0, phase: 'READY',
         nextCycle: 1, activeRunId: null, lastCommittedPacket: null, backupRequiredCycleId: null,
         stopRequested: false, budget: { maxCalls, usedCalls: 0 }, ownerEvidence: [], taskVersions: [],
+        standard: standard === undefined ? K.standardOf(null) : JSON.parse(JSON.stringify(standard)),
         ...(config === null ? {} : { config: copy(config) })
       };
       return write(async (s) => {
@@ -522,10 +526,11 @@
     const DETAIL_JSON_MAX = 65536;
     // Verification record of one VERIFY cycle: bounded, only these keys.
     function cleanVerificationRecord(rec) {
-      const keys = ['claim', 'procedure', 'verdict', 'checks', 'independence', 'verifierModel', 'analystModel', 'limitations', 'downgrades', 'claimRef', 'standard', 'taskVersion'];
+      const keys = ['claim', 'procedure', 'verdict', 'checks', 'independence', 'verifierModel', 'analystModel', 'limitations', 'downgrades', 'claimRef', 'standard', 'level', 'standardVersion', 'taskVersion'];
       if (!isObj(rec) || Object.keys(rec).some((key) => !keys.includes(key)) || !VERDICTS.includes(rec.verdict) ||
           typeof rec.claim !== 'string' || !Array.isArray(rec.procedure) || !Array.isArray(rec.checks) ||
-          (rec.taskVersion !== undefined && !(Number.isSafeInteger(rec.taskVersion) && rec.taskVersion >= 1)) || typeof rec.independence !== 'string' || typeof rec.verifierModel !== 'string' || (rec.analystModel != null && typeof rec.analystModel !== 'string') || jsonSize(rec) > DETAIL_JSON_MAX) throw fail('INVALID_DECISION_DETAIL');
+          (rec.taskVersion !== undefined && !(Number.isSafeInteger(rec.taskVersion) && rec.taskVersion >= 1)) ||
+          (rec.level !== undefined && typeof rec.level !== 'string') || (rec.standardVersion !== undefined && !(Number.isSafeInteger(rec.standardVersion) && rec.standardVersion >= 1)) || typeof rec.independence !== 'string' || typeof rec.verifierModel !== 'string' || (rec.analystModel != null && typeof rec.analystModel !== 'string') || jsonSize(rec) > DETAIL_JSON_MAX) throw fail('INVALID_DECISION_DETAIL');
       return copy(rec);
     }
     // detail is a bounded record of why the policy chose the action: only these keys, bounded sizes.
@@ -571,6 +576,21 @@
         (state.budgetHistory || []).some((change) => change.stateVersion > decision.stateVersion);
     }
 
+    // S4 (№13): к какому утверждению привяжется запись владельца при продолжении. null — привязки нет.
+    // Одна функция для проверки ввода заранее (ownerBinding) и для записи (decide).
+    async function computeOwnerBinding(s, state) {
+      const K = knowledgeApi();
+      const ref = state.phase === 'PAUSED' && state.lastDecision?.reason === 'WAIT_OWNER' ? /^(.+)@(\d+)$/.exec(state.lastDecision?.detail?.claimRef || '') : null;
+      if (!ref || !K) return null;
+      try {
+        const all = (await request(s.packets.getAll())).filter((p) => p.researchId === state.researchId);
+        const claim = K.fold(all, state.taskVersions || [], state.ownerEvidence || []).claims[ref[1]];
+        if (claim && claim.rev === Number(ref[2])) return { claimId: claim.id, claimRev: claim.rev, claim: claim.statement };
+      } catch (error) { if (!str(error?.code) || !/^KNOWLEDGE_/.test(error.code)) throw error; }
+      return null;
+    }
+    const ownerBinding = (researchId) => read(async (s) => computeOwnerBinding(s, await mustState(s, researchId)));
+
     async function decide(token, { expectedVersion, action, pipelineRef, reason, detail, finalStatus, verificationRecord, reevaluate = false, ownerInput } = {}) {
       if (!['CONTINUE', 'PAUSE', 'COMPLETE', 'RESUME'].includes(action)) throw fail('INVALID_DECISION');
       // P3: дельта знаний идёт отдельно от детали решения и записывается в пакет вместе с решением.
@@ -585,6 +605,9 @@
       return write(async (s) => {
         const state = await mustOwn(s, token);
         checkVersion(state, expectedVersion);
+        // S4: вывод владельца (и метод) без привязки к утверждению не принимается вовсе, до любого изменения.
+        const binding = input && !input.newTask ? await computeOwnerBinding(s, state) : null;
+        if (input?.result && !binding) throw Object.assign(new Error('CIRCLE_INPUT_INVALID'), { code: 'CIRCLE_INPUT_INVALID' });
         if (state.activeRunId || !['EVALUATE', 'READY', 'PAUSED'].includes(state.phase)) throw fail('DECISION_NOT_ALLOWED');
         if (action === 'CONTINUE' && state.stopRequested) throw fail('STOP_REQUESTED');
         if (action === 'RESUME' && state.phase !== 'PAUSED') throw fail('RESUME_NOT_ALLOWED');
@@ -613,7 +636,6 @@
         if (action === 'RESUME' && resumeTo === 'READY' && state.budget.usedCalls >= state.budget.maxCalls) throw fail('BUDGET_EXHAUSTED');
         // S1: запись владельца и новая версия задачи — в той же транзакции, после всех проверок.
         if (input) {
-          const K = knowledgeApi();
           const versions = state.taskVersions || [];
           if (input.newTask) {
             // Новая постановка — только версия задачи; основанием для утверждений она не служит.
@@ -623,14 +645,7 @@
           } else {
             const evidence = state.ownerEvidence || [];
             const entry = { basisId: 'owner-' + (evidence.length + 1), text: input.text, cycleId: state.lastCommittedPacket, stateVersion: state.stateVersion };
-            const ref = state.phase === 'PAUSED' && state.lastDecision?.reason === 'WAIT_OWNER' ? /^(.+)@(\d+)$/.exec(state.lastDecision?.detail?.claimRef || '') : null;
-            if (ref && K) {
-              try {
-                const all = (await request(s.packets.getAll())).filter((p) => p.researchId === state.researchId);
-                const claim = K.fold(all, versions, evidence).claims[ref[1]];
-                if (claim && claim.rev === Number(ref[2])) Object.assign(entry, { claimId: claim.id, claimRev: claim.rev, claim: claim.statement });
-              } catch (error) { if (!str(error?.code) || !/^KNOWLEDGE_/.test(error.code)) throw error; }
-            }
+            if (binding) Object.assign(entry, binding, { result: input.result, ...(input.procedureRef ? { procedureRef: input.procedureRef } : {}) });
             state.ownerEvidence = [...evidence, entry];
           }
         }
@@ -711,7 +726,7 @@
       return copy(snapshot);
     }
 
-    return Object.freeze({ createResearch, load, getOwnership, acquire, release, prepareRun, journalFor,
+    return Object.freeze({ createResearch, ownerBinding, load, getOwnership, acquire, release, prepareRun, journalFor,
       getRun, getEvents, getPacket, listResearch, reconcileBatch, settleInterruptedRun, suspendRun, resumeRun, recordRecoveredResult, raiseBudget, abandonRun, abandonUnknown, commitPacket, acknowledgePacketBackup, requestStop, decide, exportSnapshot, exportVerifiedBackup, verifyBackup,
       close: () => db.close() });
   }

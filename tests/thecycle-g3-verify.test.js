@@ -32,7 +32,7 @@ test('verifier is a third model: not in refs, not the analyst, not a work answer
   const verifyPacket = await x.store.getPacket(r.researchId, 3);
   assert.match(verifyPacket.pipelineRef, /:verify:c2$/);
   const rec = verifyPacket.decision.detail.verificationRecord;
-  assert.deepEqual({ ...rec, checks: undefined }, { claim: 'x=1', procedure: [...proc, { ...COVERS_TASK }], verdict: 'VERIFIED', checks: undefined, independence: 'FRESH_TAB_OTHER_MODEL', verifierModel: 'Qwen', analystModel: 'GPT', limitations: [], standard: 'E1', claimRef: 'k1@1', taskVersion: 1 });
+  assert.deepEqual({ ...rec, checks: undefined }, { claim: 'x=1', procedure: [...proc, { ...COVERS_TASK }], verdict: 'VERIFIED', checks: undefined, independence: 'FRESH_TAB_OTHER_MODEL', verifierModel: 'Qwen', analystModel: 'GPT', limitations: [], level: 'EXPERT_SUPPORTED', standardVersion: 1, claimRef: 'k1@1', taskVersion: 1 });
   assert.equal(rec.checks.length, 3);
   const second = x.sent.filter((s) => s.text.includes('Ты управляешь исследованием'))[1];
   assert.match(second.text, /РЕЗУЛЬТАТ ПРОВЕРКИ:\nвердикт: VERIFIED/);
@@ -51,7 +51,7 @@ test('no third model: the check runs by a non-analyst, UNPROVEN, never VERIFIED_
 test('verifier prompt larger than 0.8 of maxPromptChars pauses before sending', async () => {
   const big = json({ action: 'VERIFY', reason: 'r', refs: [REF], claim: 'x'.repeat(2000), procedure: Array.from({ length: 10 }, (_, i) => ({ id: 'p' + i, check: 'y'.repeat(600) })) });
   const x = await fixture({ models: TWO, analystAnswers: [big], verifierAnswers: [verdict('VERIFIED')] });
-  const r = await x.runner.start({ task: 'Solve it', maxCalls: 12, maxPromptChars: 8000 });
+  const r = await x.runner.start({ task: 'Solve it', maxCalls: 12, maxPromptChars: 9000 });
   assert.equal(r.state.phase, 'PAUSED'); assert.equal(r.state.lastDecision.reason, 'VERIFY_PROMPT_TOO_LARGE');
   assert.equal(x.sent.filter((s) => isVerifier(s.text)).length, 0);
 });
@@ -183,7 +183,7 @@ test('P6: в отправленный проверяющему запрос по
 test('P6: проверка записана с ревизией утверждения и стандартом; новая ревизия с тем же текстом допустима', async () => {
   const rev2 = sup('x=1');
   const { r, rec } = await run6([verifyDS, json({ action: 'COMPLETE', reason: 'ok', refs: [REF], verifies: 'k1', knowledge: rev2 })]);
-  assert.equal(rec.claimRef, 'k1@1'); assert.equal(rec.standard, 'E1');
+  assert.equal(rec.claimRef, 'k1@1'); assert.equal(rec.level, 'EXPERT_SUPPORTED'); assert.equal(rec.standardVersion, 1);
   assert.equal(r.state.finalStatus, 'VERIFIED_SOLUTION');
 });
 
