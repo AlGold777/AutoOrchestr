@@ -220,6 +220,12 @@
   }
   // A reason with no text at all: the same request goes out again, no correction is asked.
   const isNoAnswer = (reason) => reason === 'empty' || reason === 'not_sent' || reason === 'timeout';
+  // freshTabRetry (an option of the run, off for the Basic page): a participant that gave no text at all (empty, not_sent) and whose page is
+  // not generating gets ONE more request in a new tab of the same model. Not for timeout, token_only, usage_limit, captcha_required,
+  // UNCERTAIN or a rejected non-empty text: there the earlier request may still be alive or the repeat cannot help.
+  const GENERATING_RE = /\bGENERATING\b|generation_active|still_generating|model_busy/i;
+  const freshTabEligible = (verdict, raw) => (verdict?.reason === 'empty' || verdict?.reason === 'not_sent') && verdict?.ok !== true
+    && String(raw?.status || '').toUpperCase() !== 'UNCERTAIN' && !GENERATING_RE.test(`${raw?.status || ''} ${raw?.reason || ''}`);
   // The participant's label in the step (the id when the schema gives none).
   const participantName = (step, id) => (step?.models || []).find((model) => model.id === id)?.label || id;
 
@@ -471,7 +477,7 @@
     send = null, sendParticipants = null, reread = null, runMaxWords = null, runStrictLength = false, stopMarks = [], onNoAnswer = 'ask', putText: putCallback = null, getText: getCallback = null, provideOwnerResult = null, provideEnd = null, end = null,
     checkpoint = null, resolveUnknown = null, checkUnknown = null, resume = null, settleUnknown: optionsSettleUnknown = null,
     signal = null, onEvent = null, onRequest = null, onResponse = null,
-    decisionTimeoutMs = DECISION_TIMEOUT_MS, waitPollMs = WAIT_POLL_MS
+    decisionTimeoutMs = DECISION_TIMEOUT_MS, waitPollMs = WAIT_POLL_MS, freshTabRetry = false
   }) {
     // The texts of the answers: the record gives the callbacks (putText → ref, getText(ref) → text); without them the run keeps
     // its own dictionary, which the result returns. An answer is put once, when it is accepted.
@@ -828,8 +834,15 @@
       let current = requests; // participant id → { prompt, parts, retryOf, trigger, triggerReason, previousAttemptKey }
       // Participants whose page was read after their last answer (the partial read below): not read again before the next send.
       const readBeforeSend = new Set();
-      for (let tryNo = firstAttempt; pending.length && tryNo < firstAttempt + maxAttempts; tryNo += 1) {
+      // freshTabRetry: the one extra request in a new tab (see freshTabEligible). The transport result of each participant is kept for it.
+      let limit = firstAttempt + maxAttempts;
+      const freshDone = new Set();
+      const rawOf = {};
+      let freshIds = new Set();
+      for (let tryNo = firstAttempt; pending.length && tryNo < limit; tryNo += 1) {
         if (aborted()) throw new StopRun('cancelled');
+        const freshHere = freshIds;
+        freshIds = new Set();
         // The budget is checked before every send, a correction request included.
         const tooLong = pending.find((model) => String(current[model.id].prompt || '').length > maxPromptChars);
         if (tooLong) throw new StopRun('context_full', overBudget(step, tooLong, String(current[tooLong.id].prompt || '').length));
@@ -848,7 +861,7 @@
             trigger: trig,
             triggerReason: trigReason,
             previousAttemptKey: prevAttemptKey,
-            phase, visit: activeVisit, state: 'sent', sentAt: Date.now() };
+            phase, visit: activeVisit, state: 'sent', sentAt: Date.now(), ...(freshHere.has(model.id) ? { freshTab: true } : {}) };
           if (rereadFound[model.id]) entry.trigger = 'page_reread';
           history.push(entry);
           if (typeof onRequest === 'function' && !rereadFound[model.id]) onRequest(entry);
@@ -864,6 +877,7 @@
         let byId; // participant id → the reply of the transport
 
         const processParticipantResult = (model, result = {}) => {
+          rawOf[model.id] = result;
           if (result.transportRequestId) chatBindings[model.id] = { modelName: model.name, stepRef: step.ref, visit: activeVisit, transportRequestId: result.transportRequestId };
           let verdict = judge(result, accept, checkFor(step, model));
           if (!verdict.ok && (reply?.closedByOwner || wasClosedByOwner) && !text(result.text)) verdict = { ...verdict, reason: 'closed_by_owner' };
@@ -995,6 +1009,7 @@
           onWaveDispatched,
           onWaveStart: onWaveDispatched
         };
+        const freshNames = toSend.filter((model) => freshHere.has(model.id)).map((model) => model.name);
         const maxWordsOf = Object.fromEntries(pending.map((model) => [model.id, model.maxWords || null]));
         const correctionOf = Object.fromEntries(pending.map((model) => [model.id, Boolean(current[model.id].parts?.correction)]));
         try {
@@ -1017,7 +1032,7 @@
             byId = reply?.byParticipant || (reply && typeof reply === 'object' && !('byParticipant' in reply) ? reply : {});
           } else {
             reply = await send(toSend.map((model) => model.name), Object.fromEntries(toSend.map((model) => [model.name, current[model.id].prompt])),
-              { ...meta,
+              { ...meta, ...(freshNames.length ? { freshRetry: true, freshTab: freshNames } : {}),
                 maxWordsByModel: Object.fromEntries(toSend.map((model) => [model.name, model.maxWords || null])),
                 correctionByModel: Object.fromEntries(toSend.map((model) => [model.name, correctionOf[model.id]])) });
             byId = Object.fromEntries(toSend.map((model) => [model.id, reply?.byModel?.[model.name]]));
@@ -1037,6 +1052,20 @@
             });
             inFlight = [];
             throw new StopRun('context_full', `шаг «${step.ref}»: запрос с меткой доставки не помещается в бюджет транспорта`);
+          }
+          if (error?.code === 'retry_skipped') {
+            // The extra request is not sent (no budget for it): the earlier outcome of the participant stays, the history says why.
+            pending.forEach((model) => {
+              const entry = entries[model.id];
+              if (entry && !processed.has(model.id)) {
+                Object.assign(entry, { state: 'not_sent', reason: `retry_skipped:${error.reason || ''}`, finishedAt: Date.now(),
+                  note: error.reason === 'budget' ? 'повтор пропущен: бюджет' : 'повтор пропущен' });
+                if (typeof onResponse === 'function') onResponse(entry);
+              }
+            });
+            inFlight = [];
+            await checkpointNow('judge');
+            break;
           }
           if (error?.name === 'AbortError' || aborted()) {
             if (participants) {
@@ -1086,12 +1115,24 @@
         if (reply?.closedByOwner || wasClosedByOwner) return { closedByOwner: true };
         pending = retry.filter((m) => !outcome[m.id]?.ok);
         if (!pending.length) break;
+        // The ordinary attempts are used up: one more request in a new tab for the participants that gave no text at all.
+        if (freshTabRetry && tryNo + 1 >= limit) {
+          pending = pending.filter((model) => !freshDone.has(model.id) && freshTabEligible(outcome[model.id], rawOf[model.id]));
+          if (!pending.length) break;
+          limit = tryNo + 2;
+          pending.forEach((model) => { freshDone.add(model.id); freshIds.add(model.id); });
+        }
         const lastEntries = entries;
         // No text at all means no answer exists to correct (a refused or unconfirmed dispatch looks the same):
         // the same request goes out again. A correction is for an answer that came back and was not accepted.
         current = Object.fromEntries(pending.map((model) => {
           const prevKey = lastEntries[model.id]?.attemptKey || JSON.stringify([step.ref, model.id, activeVisit, tryNo, phase]);
           const trigReason = isNoAnswer(outcome[model.id]?.reason) ? 'empty_answer' : 'rejected_by_judge';
+          if (freshIds.has(model.id)) {
+            // A new tab holds no chat of the run: the binding goes and the prompt is built again with the full task.
+            delete chatBindings[model.id];
+            return [model.id, { ...promptFor(step, model), retryOf: tryNo, trigger: 'automatic_retry', triggerReason: 'empty_answer_fresh_tab', previousAttemptKey: prevKey }];
+          }
           if (isNoAnswer(outcome[model.id].reason)) {
             return [model.id, { ...current[model.id], retryOf: tryNo, trigger: 'automatic_retry', triggerReason: trigReason, previousAttemptKey: prevKey }];
           }

@@ -188,3 +188,37 @@ test('the per-cycle limit follows a raised budget without a second saved value',
   assert.equal(resumed.state.budget.maxCalls, 9);
   assert.deepEqual([...x.values.entries()].find(([key]) => key.includes('research.'))[1], before);
 });
+
+// B: пустой ответ повторяется один раз; повтор — отдельный батч журнала, и перезагрузка его понимает.
+const EMPTY_ANSWER = { byModel: { GPT: { text: '', status: 'PARTIAL', answered: false, attribution: '', reason: 'generation_inactive', newTab: true } } };
+test('reload after an empty answer and its repeat: both batches are in the journal, the repeat is not sent again', async () => {
+  const x = await harness({ workSchema: summarySchema, analyst: [complete(refOf(1, 2))], onSend: async (c) => (c.n === 1 ? EMPTY_ANSWER : undefined) }).init();
+  let reached; const dead = new Promise((resolve) => { reached = resolve; });
+  const dying = Object.assign(Object.create(null), x.store, { journalFor: (token) => {
+    const journal = x.store.journalFor(token);
+    return (event) => { if (event.type !== 'RUN_RESULT') return journal(event); reached(event); return new Promise(() => {}); };
+  } });
+  x.make(dying).start({ task: 'T', maxCalls: 8 });
+  const { researchId } = await dead;
+  const later = x.newRunner({ now: () => Date.now() + 200000 });
+  const resumed = await closePartial(later, await later.resume(researchId));
+  assert.equal(resumed.state.phase, 'COMPLETED');
+  // r1 (empty), the repeat of r1, r2, the analyst: nothing is sent twice after the reload
+  assert.deepEqual(sent(x), ['1:work', '1:work', '1:work', '2:analyst']);
+});
+
+test('the repeat left in flight by Stop is found on its page by its own batch and not paid again', async () => {
+  const x = await harness({ withReread: true, analyst: [complete(refOf(1))], onSend: async (c, meta) => {
+    if (c.n === 1) return EMPTY_ANSWER;
+    if (c.n !== 2) return undefined;
+    await meta.onDispatchPrompts?.({ GPT: 'x ' + TOKEN }); await x.runner.stop(); return { byModel: {} };
+  } }).init();
+  x.hooks.reread = async (request) => (request.detached === true
+    ? { found: true, confirmed: true, text: complete(refOf(1)), completion: 'complete', status: 'SUCCESS' } : { found: false, reason: 'no_own_turn' });
+  const first = await x.runner.start({ task: 'T', maxCalls: 6 });
+  assert.equal(first.state.phase, 'RECONCILE');
+  const resumed = await closePartial(x.runner, await x.runner.resume(first.researchId));
+  assert.equal(resumed.state.phase, 'COMPLETED');
+  assert.deepEqual(sent(x), ['1:work', '1:work', '2:analyst']);
+  assert.equal(resumed.state.budget.usedCalls, 3);
+});

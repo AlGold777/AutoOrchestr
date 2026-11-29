@@ -34,3 +34,14 @@ test('вкладка уже была у владельца — DIFFERENT_MODEL',
 test('контекст другого прогона (список новых пустой) — DIFFERENT_MODEL', async () => {
   assert.equal(await independence([], []), 'DIFFERENT_MODEL');
 });
+
+// B: пустой ответ проверяющего повторяется один раз в новой вкладке; независимость и признак новой вкладки сохраняются.
+test('проверяющий: пустой первый ответ и повтор в новой вкладке — FRESH_TAB_OTHER_MODEL', async () => {
+  let asked = 0;
+  const x = await fixture({ models: ['GPT', 'DeepSeek', 'Qwen'], workSchema: work2, analystAnswers: [verifyDS(), completeK()], verifierAnswers: [verdict(), verdict()],
+    newTabOf: () => true, unanswered: (name) => name === 'Qwen' && ++asked === 1 });
+  let r = await x.runner.start({ task: 'Solve it', maxCalls: 12 });
+  if (r.state.phase !== 'COMPLETED') r = await closePartial(x.runner, r);
+  assert.equal(x.sent.filter((s) => s.model === 'Qwen').length, 2);
+  assert.equal((await x.store.getPacket(r.researchId, 3)).decision.detail.verificationRecord.independence, 'FRESH_TAB_OTHER_MODEL');
+});

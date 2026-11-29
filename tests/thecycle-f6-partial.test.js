@@ -40,16 +40,17 @@ async function fixture({ script }) {
 }
 
 test('F6: после неполного цикла Resume не посылает принятый шаг 1 заново, а ответ входит в отчёт', async () => {
-  const x = await fixture({ script: ['Ответ шага 1', 'FAIL', 'Ответ шага 2'] });
-  const r = await x.runner.start({ task: 'Задача', maxCalls: 6 });
+  const x = await fixture({ script: ['Ответ шага 1', 'FAIL', 'FAIL', 'Ответ шага 2'] });
+  const r = await x.runner.start({ task: 'Задача', maxCalls: 7 });
   assert.equal(r.state.phase, 'PAUSED'); assert.equal(r.state.lastDecision.reason, 'PARTIAL_OR_UNCERTAIN');
-  assert.equal(x.prompts.length, 2);
+  // шаг 2 пуст: один автоматический повтор в новой вкладке (этап B), оба запроса без ответа
+  assert.equal(x.prompts.length, 3);
   const again = await x.runner.resume(r.researchId);
   // повторяется только шаг 2: третий запрос — это шаг 2 с ответом шага 1, четвёртый — уже следующий цикл
-  assert.match(x.prompts[2], /Ответ 1:\nОтвет шага 1/);
-  assert.match(x.prompts[3], /CIRCLE: iteration 3/);
-  assert.match(x.prompts[3], /\[cycle=2 [^\]]*step=1[^\]]*\]\nОтвет шага 1/);
-  assert.equal(again.state.budget.usedCalls, 4);
+  assert.match(x.prompts[3], /Ответ 1:\nОтвет шага 1/);
+  assert.match(x.prompts[4], /CIRCLE: iteration 3/);
+  assert.match(x.prompts[4], /\[cycle=2 [^\]]*step=1[^\]]*\]\nОтвет шага 1/);
+  assert.equal(again.state.budget.usedCalls, 5);
   const packet = await x.store.getPacket(r.researchId, 2);
   const events = await x.store.getEvents(r.researchId, packet.runId);
   const report = events.find((e) => e.eventId === packet.resultEventId).payload.report;

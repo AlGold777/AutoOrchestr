@@ -197,6 +197,14 @@ GPT подготавливает запрос через `ContentUtils.ensurePro
 - Настройки Basic (общие для всех pipeline): `results.js`, `BASIC_SETTINGS_KEY` (`basicRunSettings`, `chrome.storage.local`), `normalizeBasicSettings` (`skipNoAnswer`, `waitMinutes`, `askTaskBrief`), `loadBasicSettings`, `saveBasicSettings`, блок `basicSettingsBlock` и `bindBasicSettingsBlock` в окне ▶. `runCustomFromPage` берёт их в `runSettings` и передаёт движку `onNoAnswer` и `decisionTimeoutMs`. В схему не пишутся. Поле схемы `run.onNoAnswer` старое: `disput/basic-schema.js` (`resolveRun`) его не передаёт; опция движка `onNoAnswer` осталась и её задаёт страница.
 - Тесты: `tests/basic-task-once-per-chat.test.js`.
 
+### Повтор пустого ответа в новой вкладке: где код
+
+- `disput/custom-engine.js`: опция `run({ freshTabRetry })` (по умолчанию `false`), `freshTabEligible`. После обычных попыток участник с причиной `empty` или `not_sent`, у которого страница не генерирует и статус не `UNCERTAIN`, получает один повтор: привязка к чату снимается, запрос собирается заново с полной задачей, уходит в новой вкладке (мета `freshRetry`, `freshTab`; в истории шага `trigger: 'automatic_retry'`, `triggerReason: 'empty_answer_fresh_tab'`, `freshTab: true`). Перед повтором страница читается ещё раз; найденный ответ повтор отменяет. Старая вкладка не берётся и не закрывается, её поздний ответ не учитывается. К итогу повтора применяются `skipNoAnswer` и `waitMinutes`. Включает опцию только адаптер TheCycle; страница Basic и её настройки не менялись.
+- `disput/thecycle/basic-adapter.js`: `guardedSend` ведёт повтор отдельным пакетом (INTENT, PROMPT, RESPONSE), он входит в `reservedCalls` и `usedCalls`. Если бюджета не хватает, бросается `retry_skipped` (причина `budget`) до записи в журнал; движок пишет в историю шага «повтор пропущен: бюджет», `BUDGET_EXHAUSTED` нет, резерв аналитика не трогается.
+- `results.js` (`TheCycleMainPageBridge.send`): параметр `freshTab` убирает модель из `newPagesModels` до подсчёта `openedBefore`, поэтому вкладка открывается новая и приходит `newTab: true`.
+- `disput/thecycle/circle-runtime.js` (`recoverReport`): при повторе без записи ответа — `retry_skipped` (причина `not_recorded`), а не `notSent`.
+- Тесты: `tests/thecycle-b-fresh-retry.test.js`, `tests/thecycle-no-answer.test.js`, дополнения в `tests/thecycle-s7-newtab.test.js` и `tests/thecycle-resume-recovery.test.js`.
+
 ### Окно неполного раунда: где код
 
 - `disput/custom-engine.js`: `watchAnswers` (чтение страниц без ответа), `DECISION_TIMEOUT_MS` (20 минут, значение по умолчанию; страница передаёт своё из «Ждать без моего выбора»), `WAIT_POLL_MS` (20 секунд), опции `run({ decisionTimeoutMs, waitPollMs })`, выбор `wait` в ветке решения. Кнопка «Wait» ограничена 20 минутами.

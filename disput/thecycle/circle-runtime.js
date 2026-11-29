@@ -368,7 +368,7 @@ function createCircleRunner({bridge,storage=root.chrome?.storage?.local,
    const adapter=adapterApi.createBasicAdapter({
     send:async(names,_,meta)=>{
      const at=recorded.findIndex(r=>r.step===meta?.step&&names.every(name=>r.byModel[name]));
-     if(at<0)throw Object.assign(Error('CIRCLE_ANSWER_NOT_RECORDED'),{notSent:true});
+     if(at<0)throw Object.assign(Error('CIRCLE_ANSWER_NOT_RECORDED'),meta?.freshRetry?{code:'retry_skipped',reason:'not_recorded'}:{notSent:true});
      return {byModel:recorded.splice(at,1)[0].byModel};
     },
     accept:bridge.accept,journal:async()=>{},availableModels:models,isRole:()=>true,roleText:bridge.roleText});

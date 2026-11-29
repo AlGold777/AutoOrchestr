@@ -98,7 +98,8 @@
     }
 
     // Upper bound of the model requests of one execution: every enabled participant of every round,
-    // once per attempt (execute runs Basic with maxAttempts 1, so a rejected answer is not resent).
+    // once per attempt (execute runs Basic with maxAttempts 1, so a rejected answer is not resent). The one extra request
+    // for an empty answer (freshTabRetry) is not counted here: it takes only what is left of maxCalls.
     const ATTEMPTS = 1;
     function estimateCalls(schema, { resumeFrom = null } = {}) {
       const reused = resumeFrom ? resumeSnapshot(resumeFrom, schemaApi.assemble(clone(schema), { roleText: () => '' })).count : 0;
@@ -193,6 +194,10 @@
       // outcome so its retry/next-step logic cannot dispatch a second request.
       async function guardedSend(models, prompts, meta) {
         if (aborter.signal.aborted) throw stop('CANCELLED');
+        // B: the one extra request for an empty answer (a new tab) uses only the budget that is left: without it the request is
+        // not made and the run goes on (the engine writes «повтор пропущен: бюджет» into the history). The reserve of the analyst
+        // is outside maxCalls already.
+        if (meta?.freshRetry && reservedCalls + models.length > maxCalls) throw Object.assign(new Error('retry_skipped'), { code: 'retry_skipped', reason: 'budget' });
         if (reservedCalls + models.length > maxCalls) throw stop('BUDGET_EXHAUSTED');
         const batchId = runId + ':batch:' + (++batchSeq);
         const request = { batchId, models: [...models], prompts, meta };
@@ -227,6 +232,14 @@
           // Failed journal writes after dispatch must not be disguised as a
           // transport failure or a successful checkpoint.
           if (error?.code === 'CHECKPOINT_FAILED') throw error;
+          // The transport has nothing to answer the extra request with (a replay of a journal): the batch is settled as not sent
+          // and the run goes on without it.
+          if (error?.code === 'retry_skipped') {
+            reservedCalls -= models.length;
+            unresolved.delete(batchId);
+            await persist({ type: 'NOT_SENT', batchId, reason: 'retry_skipped:' + String(error.reason || '') });
+            throw error;
+          }
           // The error was raised before the transport was called (stale owner, abort before
           // the send, bridge failure): nothing left the page, so the batch is NOT_SENT.
           if (error?.notSent === true) {
@@ -263,7 +276,7 @@
         }
         const result = await engine.run({
           task, steps, accept, send: guardedSend, signal: aborter.signal,
-          maxAttempts: ATTEMPTS, maxPromptChars, semiAuto: false,
+          maxAttempts: ATTEMPTS, freshTabRetry: true, maxPromptChars, semiAuto: false,
           runMaxWords: settings.maxWords, runStrictLength: settings.strictLength,
           decide: () => 'stop',
           ...(resumed?.snapshot ? { resume: resumed.snapshot,

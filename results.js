@@ -7775,7 +7775,7 @@ document.addEventListener('click', (event) => {
                 };
                 return true;
             },
-            async send(models, promptsByModel, { runId, batchId, signal, step = 0, maxWordsByModel = {}, correctionByModel = {}, onDispatchPrompts = null } = {}) {
+            async send(models, promptsByModel, { runId, batchId, signal, step = 0, maxWordsByModel = {}, correctionByModel = {}, onDispatchPrompts = null, freshTab = [] } = {}) {
                 // An error raised before runModelBatch is called means nothing was sent: the adapter journals it as NOT_SENT.
                 const notSent = (code, cause) => Object.assign(new Error(code), { code, notSent: true, ...(cause ? { cause } : {}) });
                 if (theCycleBridgeRunId !== runId || !activePipelineRunContext ||
@@ -7800,6 +7800,9 @@ document.addEventListener('click', (event) => {
                 const { discipline } = composed;
                 const prompts = composed.prompts;
                 const runContext = activePipelineRunContext;
+                // B: повтор пустого ответа идёт в новой вкладке той же модели: модель убирается из «уже открытых» до расчёта openedBefore,
+                // и runModelBatch открывает новую вкладку (старая не берётся и не закрывается; её поздний ответ не учитывается).
+                (Array.isArray(freshTab) ? freshTab : []).forEach(name => runContext.newPagesModels?.delete?.(name));
                 // S3 (№1): моделей, чья вкладка уже открыта в этом прогоне, до запроса (после запроса сверяем, кто добавился).
                 const openedBefore = [...(runContext.newPagesModels || [])];
                 const batch = await runModelBatch({

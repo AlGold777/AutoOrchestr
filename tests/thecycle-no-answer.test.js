@@ -1,6 +1,6 @@
 'use strict';
 // A participant without an answer is handled as in Basic: reread the page, wait by the Basic settings,
-// skip the participant and go on. Nothing is sent again.
+// skip the participant and go on. Before that the empty answer gets ONE more request in a new tab (freshTabRetry); nothing else is sent again.
 const test=require('node:test');
 const assert=require('node:assert/strict');
 require('../disput/custom-engine.js');
@@ -10,7 +10,7 @@ const schema={schemaVersion:1,origin:'user',run:{policy:'auto'},steps:[
  {ref:'r1',kind:'round',models:[{name:'GPT'},{name:'Claude'}]},
  {ref:'r2',kind:'round',input:'previous',models:[{name:'GPT'},{name:'Claude'}]}]};
 const GOOD='A sufficiently long answer with substance.';
-// empty: models whose first request gives no text; later requests (round 2) are answered
+// empty: models whose requests of round 1 give no text (the extra request included); round 2 is answered
 const setup=({empty,pageAnswer,settings={waitMinutes:0.01,skipNoAnswer:false},noReread=false})=>{
  const sent=[],rereads=[],journal=[];
  const send=async(models,prompts,meta)=>{
@@ -41,7 +41,7 @@ test('the answer found on the page by the reread is accepted and round 2 goes on
  assert.ok(x.rereads.includes('Claude'));
  assert.equal(x.sent.filter(s=>s.m==='Claude'&&s.step===0).length,1);
 });
-test('no answer on the page after the wait: the participant is skipped, round 2 goes on without it',async()=>{
+test('no answer on the page after the wait and the one repeat: the participant is skipped, round 2 goes on without it',async()=>{
  const x=setup({empty:['Claude']});
  const report=await x.exec();
  assert.equal(report.steps.length,2);
@@ -49,7 +49,7 @@ test('no answer on the page after the wait: the participant is skipped, round 2 
  assert.equal(report.steps[0].outcome.Claude.ok,false);
  assert.notEqual(report.stopReason,'stopped');
  assert.ok(x.rereads.length>=1);
- assert.equal(x.sent.filter(s=>s.step===0&&s.m==='Claude').length,1);
+ assert.equal(x.sent.filter(s=>s.step===0&&s.m==='Claude').length,2);
 });
 test('every participant empty: the run stops as in Basic, without a wait loop',async()=>{
  const x=setup({empty:['GPT','Claude']});
@@ -58,14 +58,14 @@ test('every participant empty: the run stops as in Basic, without a wait loop',a
  assert.ok(Date.now()-started<15000);
  assert.notEqual(report.status,'PIPELINE_COMPLETE');
  assert.notEqual(report.status,'UNKNOWN');
- assert.equal(x.sent.filter(s=>s.step===0).length,2);
+ assert.equal(x.sent.filter(s=>s.step===0).length,4);
 });
-test('skipNoAnswer: the participant is skipped at once, no more requests than before',async()=>{
+test('skipNoAnswer: the participant is skipped after the one repeat, no wait',async()=>{
  const x=setup({empty:['Claude'],settings:{waitMinutes:20,skipNoAnswer:true}});
  const report=await x.exec();
  assert.equal(report.steps.length,2);
  assert.equal(report.steps[0].outcome.Claude.ok,false);
- assert.equal(x.sent.filter(s=>s.step===0).length,2);
+ assert.equal(x.sent.filter(s=>s.step===0).length,3);
 });
 test('without a reread callback the old behaviour stays: the run stops',async()=>{
  const x=setup({empty:['Claude'],noReread:true});
@@ -73,10 +73,10 @@ test('without a reread callback the old behaviour stays: the run stops',async()=
  assert.equal(report.basicStopReason,'stopped');
  assert.equal(report.status,'PARTIAL');
 });
-test('requests are never more than one per participant per round',async()=>{
+test('requests: one per participant per round, two for an empty one (the repeat), never a third',async()=>{
  const x=setup({empty:['Claude']});
  await x.exec();
  const counts={};
  x.sent.forEach(s=>{const k=s.m+s.step;counts[k]=(counts[k]||0)+1;});
- assert.ok(Object.values(counts).every(n=>n===1),JSON.stringify(counts));
+ assert.deepEqual(counts,{GPT0:1,Claude0:2,GPT1:1,Claude1:1});
 });
