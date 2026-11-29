@@ -25,6 +25,7 @@ while true; do
   [[ "$cur|$run" != "$last" ]] && { last="$cur|$run"; since=$now; }
   idle=$(( (now-since)/60 ))
   g=""; if [[ -n "$ARCH_NEEDLE" ]]; then g=$(scripts/agent/tab-js.sh "$ARCH_NEEDLE" scripts/agent/gpt-state.js 2>/dev/null | python3 -I -c 'import json,sys;d=json.loads(sys.stdin.read());print(d["turn"][:8],d["generating"])' 2>/dev/null); fi
+  if [[ -f "$O/gpt-pending" ]] && (( now - $(cat "$O/gpt-pending") > 900 )); then alert GPT_WAIT "Сообщение архитектору отправлено больше 15 мин назад, ответ не забран: проверить фоновый gpt-ask.sh"; fi
   printf 'обновлено: %s\nпрогон Basic идёт: %s\nокон на панели: %s\nисследование: %s\nбез изменений: %s мин\nчат архитектора: %s\n' "$(date '+%d.%m %H:%M:%S')" "$run" "$modal" "$cur" "$idle" "$g" > "$O/status.md"
   case "$cur" in
     *COMPLETED*) alert DONE "Исследование завершено: $cur"; [[ -x scripts/agent/ops-start.sh ]] && scripts/agent/ops-start.sh auto >> "$O/start.log" 2>&1 ;;

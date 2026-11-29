@@ -3,6 +3,7 @@
 # usage: gpt-send.sh <url-substring> <message-file>
 # exit: 0 отправлено; 1 не ушло; 3 нет вкладки; 5 идёт генерация (не отправлять поверх).
 set -u
+[[ ${GPT_ASK:-} == 1 ]] || { echo "gpt-send.sh напрямую не запускать: отправка без ожидания ответа даёт потерянный ответ. Используй gpt-ask.sh (в фоне)." >&2; exit 6; }
 [[ $# -eq 2 && -f $2 ]] || { echo "usage: gpt-send.sh <url-substring> <message-file>" >&2; exit 2; }
 D=${0:A:h}; NEEDLE=$1; JS=$(mktemp -t gptsend).js
 # печатает: число сообщений, ключ последнего хода (или -), длину черновика в поле
