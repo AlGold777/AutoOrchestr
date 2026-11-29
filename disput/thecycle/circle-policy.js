@@ -166,7 +166,8 @@ function parseDecision(text,{lastCommittedPacket,packets,roles}={}){
  const d=found[0],errors=[];
  for(const key of Object.keys(d))if(!KEYS.includes(key))errors.push('лишний ключ: '+key);
  if(!ACTIONS.includes(d.action))errors.push('неизвестное action: '+JSON.stringify(d.action));
- if(!str(d.reason)||d.reason.length>200)errors.push('reason: непустая строка до 200 знаков');
+ if(str(d.reason)&&d.reason.length>200)d.reason=d.reason.slice(0,199)+'…'; // P7: формальный предел длины не стоит паузы; полный ответ модели остаётся в журнале ответов
+ if(!str(d.reason))errors.push('reason: непустая строка до 200 знаков');
  if(!Array.isArray(d.refs))errors.push('refs: массив строк');
  else if(d.refs.length>50||new Set(d.refs).size!==d.refs.length)errors.push('refs: не более 50 и без повторов');
  else{
@@ -341,6 +342,8 @@ const knowledgeSig=s=>JSON.stringify([Object.values(s.claims).map(c=>c.id+'|'+c.
 const confirmedSig=s=>JSON.stringify([Object.values(s.claims).filter(c=>c.status==='SUPPORTED'||c.status==='REFUTED').map(c=>c.id+'|'+c.status).sort(),
  Object.values(s.obligations).filter(o=>o.status==='CLOSED').map(o=>o.id).sort(),
  Object.values(s.contradictions||{}).filter(c=>c.status!=='OPEN').map(c=>c.id+'|'+c.status).sort(),s.taskVersion]);
+// P7: новая существенная информация независимой проверки (подтверждение, частичное подтверждение, опровержение) — прогресс, даже если статус утверждения не сменился; повтор известного (то же утверждение и вердикт) — нет.
+const verifSig=list=>JSON.stringify([...new Set((list||[]).map(p=>p?.decision?.detail?.verificationRecord).filter(r=>r&&r.independence!=='UNPROVEN'&&['VERIFIED','SUPPORTED','CONTRADICTED'].includes(r.verdict)).map(r=>r.verdict+'|'+String(r.claim||'').slice(0,300)))].sort());
 // Каноническая форма: без run.policy и опустевшего run, ключи объектов отсортированы.
 const canon=v=>Array.isArray(v)?v.map(canon):isObj(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canon(v[k])])):v;
 const schemaKey=schema=>{const c=copy(schema);if(isObj(c.run)){delete c.run.policy;if(!Object.keys(c.run).length)delete c.run;}return JSON.stringify(canon(c));};
@@ -387,10 +390,10 @@ async function dynamics({store,state,role,extra=null,stagnationLimit=STAGNATION_
   try{
    const list=packets.slice(0,n).filter(Boolean).filter(p=>!(extra&&p.cycleId===extra.cycleId));
    if(extra&&n>=extra.cycleId)list.push({cycleId:extra.cycleId,fresh:true,knowledge:{knowledgeFormat:K.FORMAT,...extra.delta}});
-   const f=K.fold(list,state.taskVersions,state.ownerEvidence);v=knowledgeSig(f);cv=confirmedSig(f);
+   const f=K.fold(list,state.taskVersions,state.ownerEvidence);v=knowledgeSig(f);cv=confirmedSig(f)+verifSig(list);
   }catch(_){
    // Отклоняемая дельта текущего цикла в состояние не попадает: считаем состояние без неё (F3), а не «неизвестно».
-   if(extra&&n>=extra.cycleId){try{const f=K.fold(packets.slice(0,n).filter(Boolean).filter(p=>!(extra&&p.cycleId===extra.cycleId)),state.taskVersions,state.ownerEvidence);v=knowledgeSig(f);cv=confirmedSig(f);}catch(__){v=null;cv=null;}}
+   if(extra&&n>=extra.cycleId){try{const f=K.fold(packets.slice(0,n).filter(Boolean).filter(p=>!(extra&&p.cycleId===extra.cycleId)),state.taskVersions,state.ownerEvidence);v=knowledgeSig(f);cv=confirmedSig(f)+verifSig(packets.slice(0,n).filter(Boolean).filter(p=>!(extra&&p.cycleId===extra.cycleId)));}catch(__){v=null;cv=null;}}
    else{v=null;cv=null;}
   }
   sigCache.set(key,{v,cv});return {v,cv};

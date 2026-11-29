@@ -29,7 +29,9 @@ test('format errors are rejected', () => {
   bad({ action: 'CONTINUE', reason: 'r', refs: [], extra: 1 }, /лишний ключ/);
   bad({ action: 'STOP', reason: 'r', refs: [] }, /неизвестное action/);
   bad({ action: 'CONTINUE', refs: [] }, /reason/);
-  bad({ action: 'CONTINUE', reason: 'x'.repeat(201), refs: [] }, /reason/);
+  const long = ok({ action: 'CONTINUE', reason: 'x'.repeat(201), refs: [] });
+  assert.equal(long.ok, true); // P7: слишком длинный reason сокращается до 200 знаков, пауза не нужна
+  assert.equal(long.decision.reason.length, 200);
   bad({ action: 'CONTINUE', reason: 'r' }, /refs/);
   bad({ action: 'CONTINUE', reason: 'r', refs: ['nonsense'] }, /refs/);
 });
