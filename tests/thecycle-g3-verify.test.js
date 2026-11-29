@@ -32,7 +32,7 @@ test('verifier is a third model: not in refs, not the analyst, not a work answer
   const verifyPacket = await x.store.getPacket(r.researchId, 3);
   assert.match(verifyPacket.pipelineRef, /:verify:c2$/);
   const rec = verifyPacket.decision.detail.verificationRecord;
-  assert.deepEqual({ ...rec, checks: undefined }, { claim: 'x=1', procedure: [...proc, { ...COVERS_TASK }], verdict: 'VERIFIED', checks: undefined, independence: 'FRESH_TAB_OTHER_MODEL', verifierModel: 'Qwen', analystModel: 'GPT', limitations: [], standard: 'E1', claimRef: 'k1@1' });
+  assert.deepEqual({ ...rec, checks: undefined }, { claim: 'x=1', procedure: [...proc, { ...COVERS_TASK }], verdict: 'VERIFIED', checks: undefined, independence: 'FRESH_TAB_OTHER_MODEL', verifierModel: 'Qwen', analystModel: 'GPT', limitations: [], standard: 'E1', claimRef: 'k1@1', taskVersion: 1 });
   assert.equal(rec.checks.length, 3);
   const second = x.sent.filter((s) => s.text.includes('Ты управляешь исследованием'))[1];
   assert.match(second.text, /РЕЗУЛЬТАТ ПРОВЕРКИ:\nвердикт: VERIFIED/);

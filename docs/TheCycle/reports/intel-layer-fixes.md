@@ -169,3 +169,22 @@
 - Стало: общая `workCost` (`circle-policy.js`); CONTINUE останавливается `BUDGET_RESERVE` при остатке меньше цикла + 1 + резерв; строка динамики называет стоимость и порог; `controller.js` перед каждым новым рабочим циклом (кроме досылки и VERIFY) паузит `BUDGET_RESERVE` до отправки. Resume после паузы по резерву заново оценивает пакет (`state-store.js`, `awaitsEvaluation`).
 - Тест: `tests/thecycle-s3-budget-reserve.test.js`. Бюджетные тесты `g3-policy` («budget must cover a work cycle plus the analyst», «P4: Resume пересчитывает дельту…»), `g3-verify` («budget must cover the check plus the analyst after it…») и `g5-acceptance` («4. budget limit…») подогнаны под новый порог без ослабления проверок.
 - Коммит: «TheCycle: резерв бюджета по стоимости рабочего цикла (исследование №1 P7)».
+
+## Этап S1 (№13, №6)
+
+**№13. Ввод владельца.**
+- Было: владелец мог только нажать «Продолжить»; ответ на `WAIT_OWNER` и смена постановки не доходили до знаний, `OWNER_EVIDENCE` не засчитывался.
+- Стало: в state `ownerEvidence` и `taskVersions`; поле «Ответ или указание владельца» и флажок «Новая постановка задачи» на обеих страницах; ввод идёт `runtime.resume` → `recover` → `controller.resume` → `store.decide` и пишется в транзакции `decide` с `RESUME`. Проверка до изменений: длиннее 4000 знаков, флажок без текста или ввод вне паузы — `CIRCLE_INPUT_INVALID`. `WAIT_OWNER` несёт `claimRef` `id@rev`, проверяется по знаниям с дельтой (ошибка — `DECISION_FORMAT_INVALID`). `OWNER_EVIDENCE` засчитывается при совпадении `basisId`, `claimId`, текста утверждения и окна ревизий. В запросе аналитика блок «[ВВОД ВЛАДЕЛЬЦА]» и строка смены задачи; правки `ANALYST_PROMPT`.
+- Решение координатора: «Новая постановка» создаёт только версию задачи и меняет `state.task`; записи в `ownerEvidence` нет.
+- Тест: `tests/thecycle-s1-owner-input.test.js` (12 тестов; на базе 11 падали), `tests/thecycle-knowledge.test.js` (F1), `tests/circle-resume-buttons.test.js`.
+
+**№6. Версия задачи в проверке.**
+- Было: проверка не знала версию задачи; после смены постановки прежняя проверка могла закрыть новую задачу.
+- Стало: запись проверки несёт `taskVersion`; `COMPLETE` с `VERIFIED_SOLUTION` при несовпадении версий — пауза `VERIFICATION_MISMATCH` «проверка выполнена для версии задачи X, действует Y». Запрос проверяющего после смены задачи не совпадает с отправленным, независимость `UNPROVEN`.
+- Тест: тот же набор; `tests/thecycle-g3-verify.test.js` ожидает `taskVersion: 1`.
+
+**Отступления.**
+- Ввод принимается только в состоянии `PAUSED`: иначе он терялся бы молча.
+- Привязка `claimRef` к утверждению вычисляется в `decide` по свёртке всех пакетов исследования.
+- Валидатор `normalizeOwnerInput` вынесен в `knowledge.js` как общая точка для runtime, controller и store.
+- Строка смены задачи показывается, если версия больше 1 и есть `needsReassessment` или смена была в последнем цикле.

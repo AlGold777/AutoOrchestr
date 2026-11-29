@@ -103,7 +103,10 @@ test('F1: заявленный kind не делает основание сил�
   assert.equal(code(() => K.fold([c1, own])), 'KNOWLEDGE_WEAK_BASIS');
   // запись владельца про другое утверждение не годится
   assert.equal(code(() => K.fold([c1, own], [], [{ basisId: 'b2', claimId: 'k9' }])), 'KNOWLEDGE_WEAK_BASIS');
-  assert.equal(K.fold([c1, own], [], [{ basisId: 'b2', claimId: 'k1' }]).claims.k1.status, 'REFUTED'); // запись владельца
+  // S1: без текста и ревизии запись сильным основанием не бывает
+  assert.equal(code(() => K.fold([c1, own], [], [{ basisId: 'b2', claimId: 'k1' }])), 'KNOWLEDGE_WEAK_BASIS');
+  assert.equal(code(() => K.fold([c1, own], [], [{ basisId: 'b2', claimId: 'k1', claimRev: 1, claim: 'другой текст' }])), 'KNOWLEDGE_WEAK_BASIS');
+  assert.equal(K.fold([c1, own], [], [{ basisId: 'b2', claimId: 'k1', claimRev: 1, claim: 'A верно' }]).claims.k1.status, 'REFUTED'); // запись владельца
   // ссылка на цикл verify с неподходящим вердиктом не годится
   const insufficient = pkv(2, { bases: [basis('b2', 2, 'REPRODUCIBLE_CHECK')], claims: [{ id: 'k1', rev: 2, statement: 'A верно', status: 'REFUTED', basisRefs: ['b2'] }] }, 'INSUFFICIENT');
   assert.equal(code(() => K.fold([c1, insufficient])), 'KNOWLEDGE_WEAK_BASIS');

@@ -417,7 +417,10 @@
       } finally { busy = false; }
     }
 
-    async function resume(researchId) {
+    async function resume(researchId, options = {}) {
+      // S1: ввод владельца проверяется до любых изменений.
+      const K = root.TheCycleKnowledge || (typeof require === 'function' ? require('./knowledge.js') : null);
+      const ownerInput = K ? K.normalizeOwnerInput(options?.ownerInput) : null;
       if (busy) return { outcome: 'BUSY' };
       busy = true;
       try {
@@ -438,7 +441,7 @@
           } catch (_) { reevaluate = false; }
         }
         let next;
-        try { next = await store.decide(fence, { expectedVersion: state.stateVersion, action: 'RESUME', ...(reevaluate ? { reevaluate } : {}) }); }
+        try { next = await store.decide(fence, { expectedVersion: state.stateVersion, action: 'RESUME', ...(reevaluate ? { reevaluate } : {}), ...(ownerInput ? { ownerInput } : {}) }); }
         catch (error) { await releaseIfSettled(state); throw error; }
         return result(next, 'RESUMED');
       } finally { busy = false; }

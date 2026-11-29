@@ -110,7 +110,7 @@
       const state = {
         researchId, task, pipelineRef, stateVersion: 0, phase: 'READY',
         nextCycle: 1, activeRunId: null, lastCommittedPacket: null, backupRequiredCycleId: null,
-        stopRequested: false, budget: { maxCalls, usedCalls: 0 },
+        stopRequested: false, budget: { maxCalls, usedCalls: 0 }, ownerEvidence: [], taskVersions: [],
         ...(config === null ? {} : { config: copy(config) })
       };
       return write(async (s) => {
@@ -522,10 +522,10 @@
     const DETAIL_JSON_MAX = 65536;
     // Verification record of one VERIFY cycle: bounded, only these keys.
     function cleanVerificationRecord(rec) {
-      const keys = ['claim', 'procedure', 'verdict', 'checks', 'independence', 'verifierModel', 'analystModel', 'limitations', 'downgrades', 'claimRef', 'standard'];
+      const keys = ['claim', 'procedure', 'verdict', 'checks', 'independence', 'verifierModel', 'analystModel', 'limitations', 'downgrades', 'claimRef', 'standard', 'taskVersion'];
       if (!isObj(rec) || Object.keys(rec).some((key) => !keys.includes(key)) || !VERDICTS.includes(rec.verdict) ||
           typeof rec.claim !== 'string' || !Array.isArray(rec.procedure) || !Array.isArray(rec.checks) ||
-          typeof rec.independence !== 'string' || typeof rec.verifierModel !== 'string' || (rec.analystModel != null && typeof rec.analystModel !== 'string') || jsonSize(rec) > DETAIL_JSON_MAX) throw fail('INVALID_DECISION_DETAIL');
+          (rec.taskVersion !== undefined && !(Number.isSafeInteger(rec.taskVersion) && rec.taskVersion >= 1)) || typeof rec.independence !== 'string' || typeof rec.verifierModel !== 'string' || (rec.analystModel != null && typeof rec.analystModel !== 'string') || jsonSize(rec) > DETAIL_JSON_MAX) throw fail('INVALID_DECISION_DETAIL');
       return copy(rec);
     }
     // detail is a bounded record of why the policy chose the action: only these keys, bounded sizes.
@@ -571,12 +571,15 @@
         (state.budgetHistory || []).some((change) => change.stateVersion > decision.stateVersion);
     }
 
-    async function decide(token, { expectedVersion, action, pipelineRef, reason, detail, finalStatus, verificationRecord, reevaluate = false } = {}) {
+    async function decide(token, { expectedVersion, action, pipelineRef, reason, detail, finalStatus, verificationRecord, reevaluate = false, ownerInput } = {}) {
       if (!['CONTINUE', 'PAUSE', 'COMPLETE', 'RESUME'].includes(action)) throw fail('INVALID_DECISION');
       // P3: дельта знаний идёт отдельно от детали решения и записывается в пакет вместе с решением.
       let knowledgeDelta;
       if (isObj(detail) && detail.knowledge !== undefined) { const { knowledge, ...rest } = detail; knowledgeDelta = knowledge; detail = rest; }
       const cleanedDetail = cleanDetail(detail);
+      // S1: ввод владельца проверяется до любого изменения; только при продолжении.
+      const input = knowledgeApi()?.normalizeOwnerInput(ownerInput) || null;
+      if (input && action !== 'RESUME') throw Object.assign(new Error('CIRCLE_INPUT_INVALID'), { code: 'CIRCLE_INPUT_INVALID' });
       if (finalStatus !== undefined && (!FINAL_STATUSES.includes(finalStatus) || action !== 'COMPLETE' ||
           (finalStatus === 'VERIFIED_SOLUTION' && verificationRecord !== true))) throw fail('INVALID_FINAL_STATUS');
       return write(async (s) => {
@@ -608,6 +611,29 @@
         }
         // Evaluating a recorded packet costs nothing; a new cycle needs at least one call.
         if (action === 'RESUME' && resumeTo === 'READY' && state.budget.usedCalls >= state.budget.maxCalls) throw fail('BUDGET_EXHAUSTED');
+        // S1: запись владельца и новая версия задачи — в той же транзакции, после всех проверок.
+        if (input) {
+          const K = knowledgeApi();
+          const versions = state.taskVersions || [];
+          if (input.newTask) {
+            // Новая постановка — только версия задачи; основанием для утверждений она не служит.
+            const current = versions.length ? versions[versions.length - 1].taskVersion : 1;
+            state.taskVersions = [...versions, { taskVersion: current + 1, atCycle: state.nextCycle, text: input.text, previousText: state.task, stateVersion: state.stateVersion }];
+            state.task = input.text;
+          } else {
+            const evidence = state.ownerEvidence || [];
+            const entry = { basisId: 'owner-' + (evidence.length + 1), text: input.text, cycleId: state.lastCommittedPacket, stateVersion: state.stateVersion };
+            const ref = state.phase === 'PAUSED' && state.lastDecision?.reason === 'WAIT_OWNER' ? /^(.+)@(\d+)$/.exec(state.lastDecision?.detail?.claimRef || '') : null;
+            if (ref && K) {
+              try {
+                const all = (await request(s.packets.getAll())).filter((p) => p.researchId === state.researchId);
+                const claim = K.fold(all, versions, evidence).claims[ref[1]];
+                if (claim && claim.rev === Number(ref[2])) Object.assign(entry, { claimId: claim.id, claimRev: claim.rev, claim: claim.statement });
+              } catch (error) { if (!str(error?.code) || !/^KNOWLEDGE_/.test(error.code)) throw error; }
+            }
+            state.ownerEvidence = [...evidence, entry];
+          }
+        }
         if (state.phase === 'EVALUATE' && state.lastCommittedPacket !== null) {
           const packet = await request(s.packets.get([state.researchId, state.lastCommittedPacket]));
           if (!packet || packet.decision) throw fail('DECISION_PACKET_INVALID');
@@ -618,7 +644,7 @@
             try {
               if (!K) throw fail('KNOWLEDGE_UNAVAILABLE');
               const all = (await request(s.packets.getAll())).filter((p) => p.researchId === state.researchId && p.cycleId !== packet.cycleId);
-              K.fold([...all, { cycleId: packet.cycleId, knowledge: { knowledgeFormat: K.FORMAT, ...knowledgeDelta } }], state.taskVersions);
+              K.fold([...all, { cycleId: packet.cycleId, knowledge: { knowledgeFormat: K.FORMAT, ...knowledgeDelta } }], state.taskVersions, state.ownerEvidence);
               packet.knowledge = { knowledgeFormat: K.FORMAT, ...copy(knowledgeDelta) };
             } catch (error) {
               if (!str(error?.code) || !/^KNOWLEDGE_/.test(error.code)) throw error;

@@ -110,7 +110,7 @@
 
 ### 17. Резерв бюджета не учитывает стоимость рабочего цикла
 - Суть: политика считала рабочий цикл за 1 вызов (`remaining < резерв + 2`). При лимите 25, резерве 2 и двух участниках CONTINUE проходил на остатке 4, а цикл (2) и аналитик (1) оставляли 1.
-- Решение: `CONTINUE` останавливается `BUDGET_RESERVE`, если остаток меньше цикла + 1 + резерв; стоимость цикла — одна функция `workCost` для политики, CHANGE_STRATEGY и строки динамики. Перед каждым новым рабочим циклом (старт, CONTINUE, смена стратегии, первый цикл после продолжения) остаток должен покрывать цикл, 1 вызов аналитика и резерв; иначе пауза `BUDGET_RESERVE` до отправки. Досылка незавершённого цикла не проверяется.
+- Решение: `CONTINUE` останавливается `BUDGET_RESERVE`, если остаток меньше цикла + 1 + резерв; стоимость цикла — одна функция `workCost` для политики и строки динамики; `CHANGE_STRATEGY` считает цену через `estimateCalls(schema)` новой схемы, а не через `workCost`. Перед каждым новым рабочим циклом (старт, CONTINUE, смена стратегии, первый цикл после продолжения) остаток должен покрывать цикл, 1 вызов аналитика и резерв; иначе пауза `BUDGET_RESERVE` до отправки. Досылка незавершённого цикла не проверяется.
 - Тест: `tests/thecycle-s3-budget-reserve.test.js` (остаток 4 и 5, цепочка до `VERIFIED_SOLUTION` при 25/25, остаток равен резерву, старт ниже порога, Resume с поднятым лимитом, строка динамики).
 - Живая: повтор P7. Пересечения: P5, P7.
 
@@ -122,7 +122,7 @@
 
 | Этап | Проблемы | Файлы | Готово, когда |
 |---|---|---|---|
-| S1 Ввод владельца | 13, 6 | `controller.js`, `state-store.js` (`ownerEvidence`, версия постановки), `circle-runtime.js` (`resume`), `pipeline_panel.html`, `result_new.html`, документы `agent-extension-pages-spec.md`, `basic-windows.md` | Resume с ответом и с новой постановкой; тесты №6, №13 зелёные |
+| S1 Ввод владельца (выполнено) | 13, 6 | `controller.js`, `state-store.js` (`ownerEvidence`, версия постановки), `circle-runtime.js` (`resume`), `pipeline_panel.html`, `result_new.html`, документы `agent-extension-pages-spec.md`, `basic-windows.md` | Resume с ответом и с новой постановкой; тесты №6, №13 зелёные |
 | S2 Малые и тестовая оснастка | 14, 15 | `circle-runtime.js` (`knowledgeRefusalBlock`), `tests/thecycle-legacy-runner.js` и шесть наборов | пауза не скрывается; блок сокращается; все тесты зелёные |
 | S3 Независимость | 1, 4, 9, 17 | `circle-policy.js` (`workCost`, verify, `checkRef`, `ANALYST_PROMPT`), `basic-adapter.js` (`newTabByModel`), `knowledge.js`, `state-store.js` (`analystModel`), `circle-runtime.js`, `results.js` (мост), тесты | тесты №1, №4, №9, №17 зелёные |
 | S4 Стандарт и уровни | 7, 8, 3 | `circle-policy.js`, `state-store.js` (`createResearch`), UI-страницы | тесты №3, №7, №8; без стандарта прогон не стартует |

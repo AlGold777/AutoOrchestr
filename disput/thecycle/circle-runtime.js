@@ -250,6 +250,14 @@ function createCircleRunner({bridge,storage=root.chrome?.storage?.local,
         const formatRefusal=await refusalBlock(state,'analyst');
         const K=root.TheCycleKnowledge||(typeof require==='function'?require('./knowledge.js'):null);
         const known=K?await K.load(store,state,state.lastCommittedPacket):null;
+        // S1: блок владельца и пометка о смене задачи входят в постоянную часть запроса (не режутся, при нехватке места — CIRCLE_CONTEXT_LIMIT).
+        {
+         const tv=policyApi.curTaskVersion(state),last=(state.taskVersions||[]).slice(-1)[0];
+         const flagged=known?.needsReassessment?.length>0;
+         const change=last&&tv>1&&(flagged||last.atCycle>=state.nextCycle-1)?
+          'Задача изменена владельцем перед циклом '+last.atCycle+', версия '+tv+'; пересмотри помеченное (needsReassessment).':'';
+         parts.owner=policyApi.ownerBlockText(state.ownerEvidence,change);
+        }
         // Knowledge gets at most 40% of the room. A short room first cuts the knowledge-refusal block to its minimum (code, ids), a pause only if that does not fit either.
         const layout=async minimal=>{
          const refusal=formatRefusal+(await knowledgeRefusalBlock(state,minimal));
@@ -496,10 +504,13 @@ async function drive({id,store,controller,observedGate,loadPipeline,schema,sessi
  }
  // Human-started continuation of a saved research after Stop, a pause or a page reload (mode: resume | abandon | close).
  // The outcome of a request that was in flight is never guessed: it pauses for a human choice; nothing is resent.
- async function recover(id,mode,onProgress=()=>{},maxCalls,newPromptChars){
+ async function recover(id,mode,onProgress=()=>{},maxCalls,newPromptChars,rawOwnerInput){
   if(running)throw Error('CIRCLE_ALREADY_RUNNING');
   if(typeof id!=='string'||!id||(maxCalls!==undefined&&(!pos(maxCalls)||maxCalls>10000))||
    (newPromptChars!==undefined&&(!pos(newPromptChars)||newPromptChars<2000)))throw Error('CIRCLE_INPUT_INVALID');
+  // S1: ввод владельца проверяется до любого изменения (подъём лимита, F10, запись); только при продолжении.
+  const ownerInput=(root.TheCycleKnowledge||(typeof require==='function'?require('./knowledge.js'):null))?.normalizeOwnerInput(rawOwnerInput)||null;
+  if(ownerInput&&mode!=='resume')throw Error('CIRCLE_INPUT_INVALID');
   const session={researchId:id,controller:null,stopRequested:false,bridgeRun:null};
   running=session;
   let active,backup,unlock,held=false;
@@ -516,6 +527,7 @@ async function drive({id,store,controller,observedGate,loadPipeline,schema,sessi
    const store=active.store;
    let state=await store.load(id).catch(error=>{throw stored?error:Error('CIRCLE_RESEARCH_NOT_FOUND');});
    // Page storage may be gone (a research restored from the file backup): the state carries the same config.
+   if(ownerInput&&state.phase!=='PAUSED')throw Error('CIRCLE_INPUT_INVALID');
    const saved=stored?.schema?stored:state.config;
    if(!saved?.schema||!saved.pipelineRef||!Array.isArray(saved.models))throw Error('CIRCLE_RESEARCH_NOT_FOUND');
    stopBeat=await startHeartbeat(id);await setPending(id,'ACTIVE');
@@ -615,7 +627,7 @@ async function drive({id,store,controller,observedGate,loadPipeline,schema,sessi
       state=await store.load(id);
       if(state.backupRequiredCycleId!=null)return await finish();
      }
-     await record(await controller.resume(id));
+     await record(await controller.resume(id,ownerInput?{ownerInput}:{}));
     }
    }
    await drive({id,store,controller,observedGate,loadPipeline:parts.loadPipeline,schema:cfg.schema,session,record,emit});
@@ -629,7 +641,7 @@ async function drive({id,store,controller,observedGate,loadPipeline,schema,sessi
    try{backup?.close?.();}finally{try{active?.close();}finally{try{await unlock?.();}catch(_){}running=null;if(held)try{bridge.release?.();}catch(_){}}}
   }
  }
- const resume=(id,options={})=>recover(id,'resume',options.onProgress,options.maxCalls,options.maxPromptChars);
+ const resume=(id,options={})=>recover(id,'resume',options.onProgress,options.maxCalls,options.maxPromptChars,options.ownerInput);
  // choice: 'abandon' (continue without the unknown batch) | 'close' (close the research).
  async function resolveUnknown(id,choice,options={}){
   if(!['abandon','close'].includes(choice))throw Error('CIRCLE_INPUT_INVALID');

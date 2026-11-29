@@ -41,7 +41,12 @@
   // claim = {id, rev} — утверждение до этой дельты (rev может быть null у нового). Основание засчитывается, только если проверялось именно оно.
   function groundedStrong(b, ctx, target, claim) {
     if (!b || b.partial || !STRONG_KIND.includes(b.kind) || !claim) return false;
-    if (b.kind === 'OWNER_EVIDENCE') return (ctx?.ownerEvidence || []).some((e) => e && typeof e === 'object' && (e.basisId || e.id) === b.id && e.claimId === claim.id);
+    if (b.kind === 'OWNER_EVIDENCE') {
+      // S1 (№13): запись владельца засчитывается, только если привязана к этому утверждению, к его тексту и ревизии из окна.
+      return (ctx?.ownerEvidence || []).some((e) => e && typeof e === 'object' && (e.basisId || e.id) === b.id && e.claimId === claim.id
+        && typeof e.claim === 'string' && normStatement(e.claim) === normStatement(claim.statement)
+        && Number.isSafeInteger(e.claimRev) && (claim.rev == null || e.claimRev >= claim.rev) && (claim.newRev == null || e.claimRev <= claim.newRev));
+    }
     const pk = ctx?.packets?.get(b.ref.cycleId);
     const rec = pk?.decision?.detail?.verificationRecord;
     if (!rec || !VERIFY_REF.test(pk.pipelineRef || '') || !(GOOD_VERDICT[target] || []).includes(rec.verdict)) return false;
@@ -195,7 +200,7 @@
       if (p) packets.push(p);
     }
     if (extra) packets.push({ cycleId: extra.cycleId, knowledge: { knowledgeFormat: FORMAT, ...extra.delta } });
-    return fold(packets, state.taskVersions);
+    return fold(packets, state.taskVersions, state.ownerEvidence);
   }
 
   // P4: проекция состояния для промпта. Порядок важности: открытые обязательства, открытые противоречия, утверждения (пересмотр, спорное, остальное), частичные данные.
@@ -244,7 +249,23 @@
     return null;
   }
 
-  const api = Object.freeze({ FORMAT, KnowledgeError, refusalId, applyDelta, applyTaskVersion, fold, emptyState, openObligations, partialBases, load, projection });
+  // S1 (№6): ввод владельца при продолжении. null — ввода нет; неверный ввод — исключение до любого изменения состояния.
+  const OWNER_INPUT_MAX = 4000;
+  function normalizeOwnerInput(raw) {
+    if (raw === undefined || raw === null) return null;
+    const bad = (why) => Object.assign(new Error('CIRCLE_INPUT_INVALID'), { code: 'CIRCLE_INPUT_INVALID', detail: why });
+    if (typeof raw !== 'object' || Array.isArray(raw)) throw bad('форма ввода');
+    const text = raw.text === undefined || raw.text === null ? '' : raw.text;
+    if (typeof text !== 'string') throw bad('текст не строка');
+    if (raw.newTask !== undefined && typeof raw.newTask !== 'boolean') throw bad('флажок не boolean');
+    if (text.length > OWNER_INPUT_MAX) throw bad('длиннее ' + OWNER_INPUT_MAX + ' знаков');
+    const clean = text.trim();
+    if (raw.newTask === true && !clean) throw bad('новая постановка без текста');
+    if (!clean) return null;
+    return { text: clean, newTask: raw.newTask === true };
+  }
+
+  const api = Object.freeze({ FORMAT, OWNER_INPUT_MAX, normalizeOwnerInput, KnowledgeError, refusalId, applyDelta, applyTaskVersion, fold, emptyState, openObligations, partialBases, load, projection });
   root.TheCycleKnowledge = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
