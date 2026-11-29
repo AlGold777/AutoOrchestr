@@ -10,6 +10,8 @@ describe('Circle continue after reload: buttons', () => {
       expect(block).toContain('id="circle-resume"');
       expect(block).toContain('id="circle-research-select"');
       expect(block).toContain('id="circle-resume-budget"');
+      expect(block).toMatch(/<textarea id="circle-owner-input"[^>]*maxlength="4000"/);
+      expect(block).toMatch(/<input id="circle-owner-new-task" type="checkbox"/);
       expect(block).toMatch(/id="circle-abandon-unknown"[^>]*hidden/);
       expect(block).toMatch(/id="circle-close"[^>]*hidden/);
     });
@@ -29,6 +31,7 @@ describe('Circle continue after reload: buttons', () => {
     expect(results).toContain('circleResearches = await runner.list();');
     expect(results.match(/runner\.latest\(\)/g)).toHaveLength(1);
     expect(results).toContain("if (mode === 'resume' && limit) options.maxCalls = limit;");
+    expect(results).toContain('options.ownerInput = { text: ownerField?.value');
     expect(results).toContain('if (wasHidden && !circleControls.hidden) void loadCircleResearches();');
   });
   test('the list shows the creation time in local time', () => {

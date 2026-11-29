@@ -8969,6 +8969,8 @@ document.addEventListener('click', (event) => {
             cycle: result.state?.lastCommittedPacket, budget: result.state?.budget,
             decision: result.packet?.decision, pendingBackup: result.state?.backupRequiredCycleId,
             pauseReason: result.pauseReason, lastDecision: result.lastDecision,
+            // Вопрос аналитика владельцу виден рядом с полем ответа.
+            ownerQuestion: result.pauseReason === 'WAIT_OWNER' ? { question: result.lastDecision?.detail?.question, claimRef: result.lastDecision?.detail?.claimRef } : undefined,
             lastOutcome: result.outcomes?.at(-1), result: result.report?.answers, closeCopy: result.closeCopy
         });
         const circleErrorText = (error) => ({
@@ -9141,8 +9143,13 @@ document.addEventListener('click', (event) => {
                 // The prompt-length limit of the research: a value typed here replaces the saved one (default 48000 stays).
                 const chars = Number(document.getElementById('circle-resume-chars')?.value || 0);
                 if (mode === 'resume' && chars) options.maxPromptChars = chars;
+                // Ответ или указание владельца: только при продолжении; пустой текст без флажка — ввода нет.
+                const ownerField = document.getElementById('circle-owner-input');
+                const ownerNewTask = document.getElementById('circle-owner-new-task');
+                if (mode === 'resume' && (ownerField?.value.trim() || ownerNewTask?.checked)) options.ownerInput = { text: ownerField?.value || '', newTask: Boolean(ownerNewTask?.checked) };
                 const result = mode === 'resume' ? await runner.resume(id, options) : await runner.resolveUnknown(id, mode === 'close' ? 'close' : 'abandon', options);
                 showCircleResult(result);
+                if (options.ownerInput) { if (ownerField) ownerField.value = ''; if (ownerNewTask) ownerNewTask.checked = false; }
                 await refreshCircleResearches(runner, id).catch(() => {});
                 if (result.closeCopy?.verified === false) {
                     showNotification('Circle: исследование закрыто, но резервная копия не создана. Создайте её в настройках копий.', 'warn');
