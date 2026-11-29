@@ -13,7 +13,8 @@ const { createController } = require('../disput/thecycle/controller.js');
 const context = require('../disput/thecycle/circle-context.js');
 const policyApi = require('../disput/thecycle/circle-policy.js');
 const reconciliation = require('../disput/thecycle/transport-reconciliation.js');
-const { createCircleRunner } = require('./thecycle-legacy-runner.js');
+const { createCircleRunner } = require('../disput/thecycle/circle-runtime.js');
+const { closePartial } = require('./thecycle-g3-fixture.js');
 const { createBackupGate } = require('../disput/thecycle/backup-gate.js');
 const handleManager = require('../disput/thecycle/directory-handle-manager.js');
 const { restore } = require('../disput/thecycle/restore-service.js');
@@ -123,7 +124,7 @@ async function invariants(x, ids, extraUsed = {}) {
 
 test('1. sixty work+analyst cycles: one send per batch, budget = sends, summary context does not grow, packets 1..120 in a row', async () => {
   const x = await harness({ workSchema: summarySchema, analyst: (ctx) => (ctx.cycle === 120 ? complete(refOf(119, 2)) : contK(refOf(ctx.cycle - 1, 2), ctx.cycle)) }).init();
-  const r = await x.runner.start({ task: 'Solve it', maxCalls: 200, contextMode: 'latest-summary' });
+  const r = await closePartial(x.runner, await x.runner.start({ task: 'Solve it', maxCalls: 200, contextMode: 'latest-summary' }));
   assert.equal(r.state.phase, 'COMPLETED'); assert.equal(r.state.finalStatus, 'PARTIAL');
   assert.equal(x.transport.length, 180); assert.equal(r.state.budget.usedCalls, 180);
   assert.equal(r.state.lastCommittedPacket, 120);
@@ -149,7 +150,7 @@ test('2. strategy change: valid schema, the next work cycles run by it, stored o
   const next = { schemaVersion: 1, origin: 'user', run: { policy: 'manual' }, steps: [{ ref: 'r1', kind: 'round', input: 'none', task: 'NEWSTRATEGY', models: [{ name: 'GPT' }] }] };
   const change = json({ action: 'CHANGE_STRATEGY', reason: 'другая стратегия', refs: [refOf(1)], schema: next });
   const x = await harness({ analyst: [change, cont(refOf(3)), complete(refOf(5))] }).init();
-  const r = await x.runner.start({ task: 'Solve it', maxCalls: 20 });
+  const r = await closePartial(x.runner, await x.runner.start({ task: 'Solve it', maxCalls: 20 }));
   assert.equal(r.state.phase, 'COMPLETED');
   const work = x.transport.filter((t) => t.role === 'work');
   assert.deepEqual(work.map((t) => /NEWSTRATEGY/.test(t.text)), [false, true, true]);
@@ -184,7 +185,7 @@ test('3a. verified final: VERIFY -> another model VERIFIED, all PASS -> COMPLETE
 test('3b. no independent model: the check is UNPROVEN, COMPLETE gives only PARTIAL', async () => {
   const verify = json({ action: 'VERIFY', reason: 'r', refs: [refOf(1)], claim: 'x=1', procedure: proc });
   const x = await harness({ models: ['GPT', 'Claude'], analyst: [verify, complete(refOf(1))], verifier: [verdict('VERIFIED')] }).init();
-  const r = await x.runner.start({ task: 'Solve it', maxCalls: 12 });
+  const r = await closePartial(x.runner, await x.runner.start({ task: 'Solve it', maxCalls: 12 }));
   assert.equal(r.state.phase, 'COMPLETED'); assert.equal(r.state.finalStatus, 'PARTIAL');
   assert.equal((await x.store.getPacket(r.researchId, 3)).decision.detail.verificationRecord.independence, 'UNPROVEN');
   await invariants(x, [r.researchId]);
@@ -215,7 +216,7 @@ test('5. Stop during a send: research paused with the unknown batch kept, a new 
   assert.equal(first.state.phase, 'RECONCILE'); assert.equal(first.pauseReason, 'OWNER_STOP_UNRESOLVED');
   assert.deepEqual((await x.store.getRun(first.researchId, first.researchId + ':cycle:1')).batches.map((b) => b.status), ['UNKNOWN']);
   assert.equal((await x.store.getOwnership())?.ownerId ?? null, null);
-  const second = await x.runner.start({ task: 'Second', maxCalls: 4 });
+  const second = await closePartial(x.runner, await x.runner.start({ task: 'Second', maxCalls: 4 }));
   assert.notEqual(second.researchId, first.researchId); assert.equal(second.state.phase, 'COMPLETED');
   assert.equal(x.transport.length, 3); // 1 + work + analyst of the second research
   assert.ok(x.transport.slice(1).every((t) => t.runId.startsWith(second.researchId + ':')));
@@ -227,7 +228,8 @@ for (const point of ['READY', 'COMMIT', 'EVALUATE']) {
     const x = await harness({ analyst: [complete(refOf(1))] }).init();
     const id = await x.crashStart({ task: 'Investigate', maxCalls: 6 });
     const old = await crashAt(x, point);
-    const r = await x.newRunner().resume(id);
+    const runner = x.newRunner();
+    const r = await closePartial(runner, await runner.resume(id));
     assert.equal(r.state.phase, 'COMPLETED'); assert.equal(r.state.finalStatus, 'PARTIAL');
     const runs = x.transport.map((t) => t.runId);
     if (point === 'READY') assert.deepEqual(runs, [id + ':cycle:1', id + ':cycle:2']);
@@ -280,7 +282,8 @@ test('7. UNKNOWN: the transport throws after the send: no repeat, resume pauses,
   assert.deepEqual((await x.store.getRun(id, id + ':cycle:3')).batches.map((b) => b.status), ['ABANDONED_UNKNOWN']);
   assert.equal(abandoned.state.phase, 'PAUSED'); assert.equal(abandoned.state.lastDecision.reason, 'PARTIAL_OR_UNCERTAIN');
   assert.equal((await x.store.getPacket(id, 3)).status, 'PARTIAL_RECOVERY');
-  const done = await x.newRunner().resume(id);
+  const finisher = x.newRunner();
+  const done = await closePartial(finisher, await finisher.resume(id));
   assert.equal(done.state.phase, 'COMPLETED');
   assert.equal(x.transport.filter((t) => t.runId === id + ':cycle:3').length, 1, 'the abandoned batch is never sent again');
   assert.ok(x.transport.slice(3).every((t) => cycleOf(t.runId) >= 4));
@@ -332,7 +335,8 @@ test('8b. restore from the verified copy into a new database: resume goes on wit
   x.store = active;
   assert.equal((await active.load(id)).lastCommittedPacket, 4);
   x.queues.analyst.push(complete(refOf(3)));
-  const resumed = await x.make(active).resume(id);
+  const resumer = x.make(active);
+  const resumed = await closePartial(resumer, await resumer.resume(id));
   assert.equal(resumed.state.phase, 'COMPLETED');
   const after = x.transport.slice(sentBefore);
   // Continue after WAIT_OWNER asks the analyst again (cycle 5), with the human's pause in between; cycles 1..4 are not sent again.

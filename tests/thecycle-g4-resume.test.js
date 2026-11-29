@@ -10,7 +10,7 @@ const { createBasicAdapter } = require('../disput/thecycle/basic-adapter.js');
 const { createController } = require('../disput/thecycle/controller.js');
 const context = require('../disput/thecycle/circle-context.js');
 const acceptance = require('../disput/debate-response-acceptance.js');
-const { createCircleRunner } = require('./thecycle-legacy-runner.js');
+const { createCircleRunner } = require('../disput/thecycle/circle-runtime.js');
 const { createBackupGate } = require('../disput/thecycle/backup-gate.js');
 const telemetryApi = require('../disput/thecycle/telemetry.js');
 installKeyRange();

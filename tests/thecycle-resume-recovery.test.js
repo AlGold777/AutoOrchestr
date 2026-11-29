@@ -12,7 +12,8 @@ const { createController } = require('../disput/thecycle/controller.js');
 const context = require('../disput/thecycle/circle-context.js');
 const policyApi = require('../disput/thecycle/circle-policy.js');
 const reconciliation = require('../disput/thecycle/transport-reconciliation.js');
-const { createCircleRunner } = require('./thecycle-legacy-runner.js');
+const { createCircleRunner } = require('../disput/thecycle/circle-runtime.js');
+const { closePartial } = require('./thecycle-g3-fixture.js');
 const { createBackupGate } = require('../disput/thecycle/backup-gate.js');
 installKeyRange();
 
@@ -105,7 +106,7 @@ test('an answer confirmed by reread is used by the interrupted cycle and not pai
   x.hooks.reread = async () => ({ found: true, confirmed: true, text: complete(refOf(1)), completion: 'complete', status: 'SUCCESS' });
   const first = await x.runner.start({ task: 'T', maxCalls: 4 });
   assert.equal(first.state.phase, 'RECONCILE');
-  const resumed = await x.runner.resume(first.researchId);
+  const resumed = await closePartial(x.runner, await x.runner.resume(first.researchId));
   assert.equal(resumed.state.phase, 'COMPLETED'); assert.equal(resumed.state.budget.usedCalls, 2);
   assert.deepEqual(sent(x), ['1:work', '2:analyst']);
 });
@@ -120,7 +121,8 @@ test('reload after a recorded answer and before the report: the recorded step is
   x.make(dying).start({ task: 'T', maxCalls: 6 });
   const { researchId } = await dead;
   // the dead page's heartbeat has gone stale
-  const resumed = await x.newRunner({ now: () => Date.now() + 200000 }).resume(researchId);
+  const later = x.newRunner({ now: () => Date.now() + 200000 });
+  const resumed = await closePartial(later, await later.resume(researchId));
   assert.equal(resumed.state.phase, 'COMPLETED');
   assert.deepEqual(sent(x), ['1:work', '1:work', '2:analyst']);
   assert.equal(resumed.state.budget.usedCalls, 3);
@@ -164,7 +166,7 @@ test('with page storage lost, the research continues from what the state (and so
   const first = await x.runner.start({ task: 'T', maxCalls: 4 });
   x.values.clear();
   assert.deepEqual((await x.runner.list()).map((r) => r.researchId), [first.researchId]);
-  const resumed = await x.runner.resume(first.researchId);
+  const resumed = await closePartial(x.runner, await x.runner.resume(first.researchId));
   assert.equal(resumed.state.phase, 'COMPLETED');
 });
 

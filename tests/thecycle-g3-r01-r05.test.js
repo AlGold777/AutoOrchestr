@@ -3,7 +3,7 @@
 // R04 lives in thecycle-g3-policy.test.js.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { fixture, json, isAnalyst, isVerifier } = require('./thecycle-g3-fixture.js');
+const { closePartial, fixture, json, isAnalyst, isVerifier } = require('./thecycle-g3-fixture.js');
 const { parseDecision, parseVerification, COVERS_TASK, VERIFIER_PROMPT } = require('../disput/thecycle/circle-policy.js');
 const REF = 'cycle=1 step=1 model=GPT';
 const proc = [{ id: 'p1', check: 'пересчитать' }];
@@ -19,9 +19,11 @@ const completeK = json({ action: 'COMPLETE', reason: 'ok', refs: [REF], verifies
 const cont = json({ action: 'CONTINUE', reason: 'ещё', refs: [REF] });
 const work = { schemaVersion: 1, origin: 'user', run: { policy: 'manual' }, steps: [{ ref: 'r1', kind: 'round', models: [{ name: 'GPT' }] }] };
 const THREE = ['GPT', 'Claude', 'Qwen'];
-const run = async (analystAnswers, verifierAnswers, options = {}) => {
+// partial: сценарий кончается COMPLETE без доказанной проверки — пауза PARTIAL_COMPLETE видна явно, затем владелец закрывает.
+const run = async (analystAnswers, verifierAnswers, { partial = false, ...options } = {}) => {
   const x = await fixture({ models: THREE, workSchema: work, analystAnswers, verifierAnswers });
-  const r = await x.runner.start({ task: 'Solve the whole task', maxCalls: 20, ...options });
+  const started = await x.runner.start({ task: 'Solve the whole task', maxCalls: 20, ...options });
+  const r = partial ? await closePartial(x.runner, started) : started;
   return { x, r, rec: async () => (await x.store.getPacket(r.researchId, 3)).decision.detail.verificationRecord };
 };
 
@@ -36,7 +38,7 @@ test('R01: the code adds COVERS_TASK to the procedure; the verifier sees it with
 
 test('R01: a narrow claim answered VERIFIED without PASS on COVERS_TASK gives PARTIAL', async () => {
   for (const checks of [[p1], [p1, cover('FAIL')]]) {
-    const { r, rec } = await run([verify(), complete], [verdict('VERIFIED', checks)]);
+    const { r, rec } = await run([verify(), complete], [verdict('VERIFIED', checks)], { partial: true });
     assert.equal((await rec()).verdict, 'INSUFFICIENT');
     assert.equal(r.state.phase, 'COMPLETED'); assert.equal(r.state.finalStatus, 'PARTIAL');
   }
@@ -78,7 +80,7 @@ test('R02: VERIFIED with limitations is lowered to SUPPORTED; other verdicts sta
   assert.equal(one(p1).verdict, 'VERIFIED');
   assert.equal(one(p1, ['x'], 'INSUFFICIENT').verdict, 'INSUFFICIENT');
   assert.match(VERIFIER_PROMPT, /только существенные ограничения/);
-  const { r } = await run([verify(), complete], [verdict('VERIFIED', [p1, cover()], ['только частный случай'])]);
+  const { r } = await run([verify(), complete], [verdict('VERIFIED', [p1, cover()], ['только частный случай'])], { partial: true });
   assert.equal(r.state.finalStatus, 'PARTIAL');
 });
 
@@ -91,7 +93,7 @@ test('R03: a CONTRADICTED verdict reaches the next work cycle, whole, and stays 
     const evidence = 'контрпример x=2 ' + 'z'.repeat(900);
     const contradicted = verdict('CONTRADICTED', [{ id: 'p1', result: 'FAIL', evidence }, cover('FAIL')]);
     const x = await fixture({ models: THREE, workSchema, analystAnswers: [verify(), cont, cont, verify(), cont, complete], verifierAnswers: [contradicted, verdict('SUPPORTED')] });
-    const r = await x.runner.start({ task, maxCalls: 30 });
+    const r = await closePartial(x.runner, await x.runner.start({ task, maxCalls: 30 }));
     assert.equal(r.state.phase, 'COMPLETED');
     const prompts = workPrompts(x);
     const checked = prompts.filter((t) => BLOCK.test(t)).map((t) => BLOCK.exec(t)[1]);

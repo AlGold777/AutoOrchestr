@@ -187,13 +187,19 @@ function createCircleRunner({bridge,storage=root.chrome?.storage?.local,
      return '\n\n[CIRCLE: предыдущий ответ отклонён, код DECISION_FORMAT_INVALID. Исправь формат ответа по причинам ниже; смысл задания не меняется]\n'+errors+'\n[END OF REFUSAL]';
     };
     // The analyst sees why the last knowledge delta was refused (code and reason, the claim id is in the reason); otherwise it may repeat it.
-    const knowledgeRefusalBlock=async state=>{
+    // minimal: when the room is short the details of the record are dropped, the code and ids stay; the mark says how many records were cut (S2, №14).
+    const knowledgeRefusalBlock=async(state,minimal=false)=>{
      for(let n=state.lastCommittedPacket;n>=1;n--){
       const p=await store.getPacket(state.researchId,n);
       if(roleOfRef(p?.pipelineRef)!=='analyst')continue;
       const rej=p.knowledgeRejected;
       if(!rej)return '';
-      return '\n\n[CIRCLE: дельта знаний отклонена в цикле '+n+' — не повторяй её без нового основания]\n'+String(rej.code).slice(0,60)+': '+(String(rej.message||'').length>300?String(rej.message).slice(0,300)+' […обрезано]':String(rej.message||''))+'\n[END OF KNOWLEDGE REFUSAL]';
+      const message=String(rej.message||'');
+      if(minimal){
+       const id=/^(?:KNOWLEDGE_[A-Z_]+:\s*)?([\w.-]{1,60}):/.exec(message.slice(0,120));
+       return '\n\n[CIRCLE: дельта знаний отклонена в цикле '+n+' — не повторяй её без нового основания] [сокращено: 1]\n'+String(rej.code).slice(0,60)+(id?': '+id[1]:'')+'\n[END OF KNOWLEDGE REFUSAL]';
+      }
+      return '\n\n[CIRCLE: дельта знаний отклонена в цикле '+n+' — не повторяй её без нового основания]\n'+String(rej.code).slice(0,60)+': '+(message.length>300?message.slice(0,300)+' […обрезано]':message)+'\n[END OF KNOWLEDGE REFUSAL]';
      }
      return '';
     };
@@ -239,17 +245,24 @@ function createCircleRunner({bridge,storage=root.chrome?.storage?.local,
         // P4: the accumulated knowledge is part of the prompt. Neither the template nor the knowledge is cut silently:
         // the knowledge gets at most 40% of the room (the manifest says what is omitted), the summary the rest and is marked when shortened.
         // A long summary no longer ends in a dead pause (ARCH-001): the full text stays on record and in the references.
-        const refusal=(await refusalBlock(state,'analyst'))+(await knowledgeRefusalBlock(state));
-        const room=Math.floor(maxPromptChars*0.8)-policyApi.buildAnalystTask({...parts,summary:''}).length-refusal.length;
+        const formatRefusal=await refusalBlock(state,'analyst');
         const K=root.TheCycleKnowledge||(typeof require==='function'?require('./knowledge.js'):null);
-        let knowledge='',kManifest=null;
-        if(K){
-         const known=await K.load(store,state,state.lastCommittedPacket);
-         let proj=K.projection(known,Infinity);
-         if(proj.text.length>Math.floor(room*0.4))proj=K.projection(known,Math.floor(room*0.4));
-         knowledge=proj.text;kManifest=proj.manifest;
-        }
-        const left=room-knowledge.length;
+        const known=K?await K.load(store,state,state.lastCommittedPacket):null;
+        // Knowledge gets at most 40% of the room. A short room first cuts the knowledge-refusal block to its minimum (code, ids), a pause only if that does not fit either.
+        const layout=async minimal=>{
+         const refusal=formatRefusal+(await knowledgeRefusalBlock(state,minimal));
+         const room=Math.floor(maxPromptChars*0.8)-policyApi.buildAnalystTask({...parts,summary:''}).length-refusal.length;
+         let knowledge='',kManifest=null;
+         if(K){
+          let proj=K.projection(known,Infinity);
+          if(proj.text.length>Math.floor(room*0.4))proj=K.projection(known,Math.floor(room*0.4));
+          knowledge=proj.text;kManifest=proj.manifest;
+         }
+         return {refusal,knowledge,kManifest,left:room-knowledge.length};
+        };
+        let lay=await layout(false);
+        if(lay.left<500)lay=await layout(true);
+        const {refusal,knowledge,kManifest,left}=lay;
         if(left<500)throw Error('CIRCLE_CONTEXT_LIMIT');
         let truncated=null;
         if(summary.length>left){

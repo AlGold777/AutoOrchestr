@@ -35,7 +35,7 @@
 5. F9. Было: строки без места (`room<64`) и старые циклы пропадали молча. Стало: в тексте метка `[CIRCLE: пропущено ответов: …]`, в `onContext` — `omitted` и `omittedCycles`; метка вмещается в лимит за счёт последних строк. Тест: `tests/thecycle-f9-context-omitted.test.js`. Коммит `b4a1dcfc`.
 6. OWNER_EVIDENCE: открытый вопрос. Ответа владельца на WAIT_OWNER состояние не хранит (Resume ничего не принимает на вход), поэтому в `fold` передавать нечего; интерфейс не добавлялся. Нужно решение, где владелец вводит ответ и в каком поле он хранится.
 
-Тесты v3, которые закрепляли старое поведение и обновлены: `tests/thecycle-g3-policy.test.js` (тесты 1 и 2, проверка DECISION_RECORD_INVALID), `tests/thecycle-g4-resume.test.js` (комментарий о PARTIAL_RECOVERY); остальные старые сценарии (g3-fixture, g4-restore, g4-reread, g5-acceptance, restore-resume, resume-recovery) идут через `tests/thecycle-legacy-runner.js`, который сам закрывает паузу `PARTIAL_COMPLETE`.
+Тесты v3, которые закрепляли старое поведение и обновлены: `tests/thecycle-g3-policy.test.js` (тесты 1 и 2, проверка DECISION_RECORD_INVALID), `tests/thecycle-g4-resume.test.js` (комментарий о PARTIAL_RECOVERY); остальные старые сценарии (g3-fixture, g4-restore, g4-reread, g5-acceptance, restore-resume, resume-recovery) шли через обёртку, которая сама закрывала паузу `PARTIAL_COMPLETE`; обёртка убрана на этапе S2.
 
 Документы: `docs/TheCycle/TheCycle-contracts-v3-minimal.md` (PARTIAL_COMPLETE, Resume и PARTIAL, лимит знаков, метка пропусков), `docs/TheCycle/TheCycle-architecture-v0.3.md` (DECISION_FORMAT_INVALID при Resume).
 
@@ -52,7 +52,7 @@
 ### Что подтверждено
 
 - Новые тесты (разбор решения, N1, F1, F2, F3, F4, F5, F6, F7, F9, F10) падают на `7400d33b` и проходят на HEAD. Старые тесты v3 обновлены по смыслу нормы (PARTIAL_COMPLETE, стагнация без реестра, отказ KNOWLEDGE_WEAK_BASIS), не подогнаны под код.
-- F3 нулевое состояние стагнирует; F6 не шлёт принятые шаги заново и не применяет `resumeFrom` при UNKNOWN, BUDGET_EXHAUSTED, `unresolvedBatchIds` (проба: фаза RECONCILE, повторной отправки нет); F7 задание проверяющего остаётся префиксом; F5 `tests/thecycle-legacy-runner.js` закрывает только паузу PARTIAL_COMPLETE.
+- F3 нулевое состояние стагнирует; F6 не шлёт принятые шаги заново и не применяет `resumeFrom` при UNKNOWN, BUDGET_EXHAUSTED, `unresolvedBatchIds` (проба: фаза RECONCILE, повторной отправки нет); F7 задание проверяющего остаётся префиксом; F5: обёртка старых тестов закрывала только паузу PARTIAL_COMPLETE (убрана на этапе S2).
 
 ### Находки
 
@@ -66,7 +66,7 @@
 
 4. `disput/thecycle/circle-policy.js`, строка 4, `ANALYST_PROMPT`: текст о SUPPORTED/REFUTED («основание EXPERT_CONFIRMATION, REPRODUCIBLE_CHECK или OWNER_EVIDENCE») не обновлён под F1: код требует ссылку на цикл verify с вердиктом, промпт этого не говорит. Усиливает находку 2.
 5. OWNER_EVIDENCE: `fold` принимает аргумент, источника записей нет (автор указал сам). F1 закрыт для путей через verify; путь через владельца недоступен.
-6. `tests/thecycle-legacy-runner.js`: обёртка скрывает паузу PARTIAL_COMPLETE в шести старых наборах, поэтому они не проверяют, что без обёртки цикл останавливается на паузе. Покрытие паузы есть только в `thecycle-g3-policy` («F5») и `thecycle-f6-partial`.
+6. Обёртка `tests/thecycle-legacy-runner.js` (убрана на этапе S2): скрывала паузу PARTIAL_COMPLETE в шести старых наборах, поэтому они не проверяют, что без обёртки цикл останавливается на паузе. Покрытие паузы есть только в `thecycle-g3-policy` («F5») и `thecycle-f6-partial`.
 
 ### Тесты
 
@@ -124,3 +124,17 @@
 ВЕРДИКТ: принять. Находки: блокирует 0, существенно 0, незначительно 1 (нет теста, доходящего до сверки текста в COMPLETE). Прежние незначительные (сокращение блока отказа при нехватке места как пауза, не сокращение) остаются без изменений.
 
 Закрытие находки: добавлен тест «P6: финал проходит статус SUPPORTED, но отклоняется на сверке текста с проверенным» (`tests/thecycle-g3-verify.test.js`): k1 честно SUPPORTED раньше, финал ссылается на проверку другого утверждения и получает `VERIFICATION_MISMATCH` с «не совпадает с проверенным», без отказа по статусу. Проба на копии без сверки текста: тест падает (остаётся только ошибка про ревизию); полный прогон 319/319.
+
+## Этап S2 (№14, №15)
+
+**№14. Блок отказа знаний вместо паузы.**
+- Было: при `left < 500` пауза `CIRCLE_CONTEXT_LIMIT`, хотя блок небольшой.
+- Стало: сначала блок целиком; не хватило места — минимум (строка с кодом отказа и id утверждения, метка `[сокращено: 1]`); пауза только если не помещается и минимум. Блок отказа — одна запись (последний отказ), поэтому «подробности» — текст причины, ступеней две. Знания пересчитываются под освободившееся место. Запрос не длиннее `maxPromptChars`.
+- Тест: `tests/thecycle-f11-knowledge-refusal.test.js`, два новых. Граница ищется двоичным поиском. На старом коде первый падает (пауза), второй (минимум не помещается — пауза остаётся) проходит.
+- Коммит: `TheCycle S2: сокращение блока отказов вместо паузы; тесты без legacy-runner`.
+
+**№15. Обёртка legacy-runner.**
+- Было: `tests/thecycle-legacy-runner.js` сам закрывал паузу `PARTIAL_COMPLETE`, тесты её не видели.
+- Стало: обёртка удалена, везде `createCircleRunner` из `circle-runtime.js`. Помимо шести наборов её использовали `g3-policy` и `g4-resume`, а `g3-fixture` — ещё `g3-r01-r05`, `g3-strategy`, `g3-verify`. Где сценарий кончается без доказанной проверки, тест вызывает `closePartial` из `tests/thecycle-g3-fixture.js`: проверяет паузу `PARTIAL_COMPLETE`, закрывает `resolveUnknown(id,'close')`, проверяет `COMPLETED`/`PARTIAL`/`OWNER_CLOSED_PARTIAL`. Наборы g4-restore, g4-reread, g4-resume без обёртки зелёные без правок. Ожидания не ослаблены.
+- Тест: проба — в `g5-acceptance` (3b) убрано явное закрытие, тест упал (`PAUSED` вместо `COMPLETED`); возвращено.
+- Коммит: тот же.

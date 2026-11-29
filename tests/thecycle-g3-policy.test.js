@@ -9,7 +9,8 @@ const { createBasicAdapter } = require('../disput/thecycle/basic-adapter.js');
 const { createController } = require('../disput/thecycle/controller.js');
 const context = require('../disput/thecycle/circle-context.js');
 const policyApi = require('../disput/thecycle/circle-policy.js');
-const { createCircleRunner, rawCreateCircleRunner } = require('./thecycle-legacy-runner.js');
+const { createCircleRunner } = require('../disput/thecycle/circle-runtime.js');
+const { closePartial } = require('./thecycle-g3-fixture.js');
 const { createBackupGate } = require('../disput/thecycle/backup-gate.js');
 installKeyRange();
 const clone = (v) => JSON.parse(JSON.stringify(v));
@@ -17,7 +18,7 @@ const json = (o) => JSON.stringify(o);
 const REF = 'cycle=1 step=1 model=GPT';
 
 // analystAnswers: queue of texts the model returns to each analyst request, in order.
-async function fixture({ analystAnswers = [], withAnalyst = true, workText = null, policyOverride = null, raw = false } = {}) {
+async function fixture({ analystAnswers = [], withAnalyst = true, workText = null, policyOverride = null } = {}) {
   const indexedDB = createFakeIndexedDB();
   const store = await createStateStore({ indexedDB });
   const values = new Map(), prompts = [], metadata = new Map(), begins = []; let seq = 0, bridgeRun = null, backups = 0;
@@ -40,7 +41,7 @@ async function fixture({ analystAnswers = [], withAnalyst = true, workText = nul
     async get(id) { return metadata.get(id) || null; },
     async put(id, rev, v) { if ((metadata.get(id)?.revision || 0) !== rev) return false; metadata.set(id, clone(v)); return true; } },
     backup: { async save(key, { requiredCommitId }) { backups++; return { key, verified: true, packetCommitId: requiredCommitId }; } } });
-  const runner = (raw ? rawCreateCircleRunner : createCircleRunner)({ bridge, storage, activeStore: { async createActiveStateStore() { return { store, database: 'test', close() {} }; } },
+  const runner = createCircleRunner({ bridge, storage, activeStore: { async createActiveStateStore() { return { store, database: 'test', close() {} }; } },
     controllerApi: { createController }, adapterApi: { createBasicAdapter }, contextApi: context, policyApi: withAnalyst ? (policyOverride || policyApi) : null,
     createBackup: async () => ({ gate, close() {} }), uuid: () => String(++seq) });
   return { runner, store, indexedDB, prompts, begins };
@@ -52,7 +53,7 @@ test('work -> analyst CONTINUE -> work -> analyst COMPLETE: COMPLETED with final
     'Решение: ' + json({ action: 'CONTINUE', reason: 'ещё один круг', refs: [REF] }),
     json({ action: 'COMPLETE', reason: 'готово', refs: ['cycle=3 step=1 model=GPT'] })
   ] });
-  const r = await x.runner.start({ task: 'Solve it', maxCalls: 10 });
+  const r = await closePartial(x.runner, await x.runner.start({ task: 'Solve it', maxCalls: 10 }));
   assert.equal(r.state.phase, 'COMPLETED'); assert.equal(r.state.finalStatus, 'PARTIAL');
   assert.deepEqual(x.prompts.map(isAnalyst), [false, true, false, true]);
   assert.deepEqual(x.begins, ['work', 'analyst', 'work', 'analyst']);
@@ -68,7 +69,7 @@ test('work -> analyst CONTINUE -> work -> analyst COMPLETE: COMPLETED with final
 
 test('decision detail is stored on the packet and survives reopening the database', async () => {
   const x = await fixture({ analystAnswers: [json({ action: 'COMPLETE', reason: 'ok', refs: [REF] })] });
-  const r = await x.runner.start({ task: 'Solve it', maxCalls: 10 });
+  const r = await closePartial(x.runner, await x.runner.start({ task: 'Solve it', maxCalls: 10 }));
   const reopened = await createStateStore({ indexedDB: x.indexedDB });
   const state = await reopened.load(r.researchId);
   assert.equal(state.phase, 'COMPLETED'); assert.equal(state.finalStatus, 'PARTIAL');
@@ -122,7 +123,7 @@ test('without the policy module Circle keeps the fixed policy (no analyst)', asy
 
 test('R04/ARCH-001: a summary that does not fit is shortened with a mark, not a dead pause', async () => {
   const x = await fixture({ workText: 'W'.repeat(30000), analystAnswers: [json({ action: 'COMPLETE', reason: 'ok', refs: [REF] })] });
-  const r = await x.runner.start({ task: 'Solve it', maxCalls: 10, maxPromptChars: 10000 });
+  const r = await closePartial(x.runner, await x.runner.start({ task: 'Solve it', maxCalls: 10, maxPromptChars: 10000 }));
   assert.equal(r.state.phase, 'COMPLETED');
   const analyst = x.prompts.find(isAnalyst);
   assert.ok(analyst.length <= 8000); assert.match(analyst, /сводка сокращена: показано \d+ из 30\d+ знаков/);
@@ -141,7 +142,7 @@ test('R04: a summary that fits reaches the analyst whole', async () => {
   // граница считается от фактической длины шаблона аналитика: сводка 3000 + шаблон + запас под схему и знания
   const fitLimit = Math.ceil((policyApi.ANALYST_PROMPT.length + 3000 + 2000) / 0.8) + 3000;
   const x = await fixture({ workText: 'W'.repeat(3000), analystAnswers: [json({ action: 'COMPLETE', reason: 'ok', refs: [REF] })] });
-  const r = await x.runner.start({ task: 'Solve it', maxCalls: 10, maxPromptChars: fitLimit });
+  const r = await closePartial(x.runner, await x.runner.start({ task: 'Solve it', maxCalls: 10, maxPromptChars: fitLimit }));
   assert.equal(r.state.phase, 'COMPLETED');
   const analyst = x.prompts.find(isAnalyst);
   assert.ok(analyst.includes('W'.repeat(3000))); assert.doesNotMatch(analyst, /сводка сокращена/);
@@ -170,7 +171,7 @@ test('P4: знания накапливаются, видны следующим
     json({ action: 'CONTINUE', reason: 'уточнить', refs: [REF], knowledge: delta1 }),
     json({ action: 'COMPLETE', reason: 'готово', refs: ['cycle=3 step=1 model=GPT'], knowledge: delta2 })
   ] });
-  const r = await x.runner.start({ task: 'Solve it', maxCalls: 10 });
+  const r = await closePartial(x.runner, await x.runner.start({ task: 'Solve it', maxCalls: 10 }));
   assert.equal(r.state.phase, 'COMPLETED');
   // аналитик видит просьбу о дельте; первый цикл знаний ещё не имеет
   assert.match(x.prompts[1], /ЗНАНИЯ\. Необязательный ключ knowledge/); assert.match(x.prompts[1], /НАКОПЛЕННЫЕ ЗНАНИЯ:\nпока нет/);
@@ -289,7 +290,7 @@ test('F4: циклы, добавляющие только новые основ�
 });
 
 test('F5: COMPLETE без доказанной проверки — пауза PARTIAL_COMPLETE, закрывает только владелец', async () => {
-  const x = await fixture({ raw: true, analystAnswers: [json({ action: 'COMPLETE', reason: 'готово', refs: [REF] })] });
+  const x = await fixture({ analystAnswers: [json({ action: 'COMPLETE', reason: 'готово', refs: [REF] })] });
   const r = await x.runner.start({ task: 'Solve it', maxCalls: 10 });
   assert.equal(r.state.phase, 'PAUSED'); assert.equal(r.state.lastDecision.reason, 'PARTIAL_COMPLETE');
   assert.equal(r.state.finalStatus, undefined);

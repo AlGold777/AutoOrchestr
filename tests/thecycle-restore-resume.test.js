@@ -13,7 +13,8 @@ const { createController } = require('../disput/thecycle/controller.js');
 const context = require('../disput/thecycle/circle-context.js');
 const policyApi = require('../disput/thecycle/circle-policy.js');
 const reconciliation = require('../disput/thecycle/transport-reconciliation.js');
-const { createCircleRunner } = require('./thecycle-legacy-runner.js');
+const { createCircleRunner } = require('../disput/thecycle/circle-runtime.js');
+const { closePartial } = require('./thecycle-g3-fixture.js');
 require('../disput/thecycle/gate-metadata.js');
 const { createDirectorySink } = require('../disput/thecycle/directory-sink.js');
 const { createBackupService } = require('../disput/thecycle/backup-service.js');
@@ -114,7 +115,7 @@ test('a paused research continues from the file copy on an empty device', async 
   const copy = await restoreLatest(dir, store);
   const there = device({ dir, analyst, transport, store: copy.store, indexedDB: copy.indexedDB, database: TARGET });
   assert.deepEqual((await there.list()).map((r) => r.researchId), [first.researchId]);
-  const resumed = await there.resume(first.researchId);
+  const resumed = await closePartial(there, await there.resume(first.researchId));
   assert.equal(resumed.state.phase, 'COMPLETED');
   assert.ok(!resumed.outcomes.some((o) => o.outcome === 'BACKUP_REQUIRED'));
   // Only the new cycle is sent: the recorded work and analyst answers are not paid again.
@@ -138,7 +139,7 @@ test('a research stopped in flight continues from the file copy after a human ch
   // The abandoned cycle stays as a partial record; the research pauses on it, as without a restore.
   const abandoned = await there.resolveUnknown(first.researchId, 'abandon');
   assert.equal(abandoned.state.phase, 'PAUSED');
-  const resumed = await there.resume(first.researchId);
+  const resumed = await closePartial(there, await there.resume(first.researchId));
   assert.ok(![...abandoned.outcomes, ...resumed.outcomes].some((o) => o.outcome === 'BACKUP_REQUIRED'));
   assert.equal(resumed.state.phase, 'COMPLETED');
   assert.deepEqual(transport, ['1:work', '2:analyst', '3:analyst']);
@@ -180,7 +181,7 @@ test('one action restores a copy on an empty device, activates it and lists the 
   const restored = await page.snapshot(source.first.researchId);
   assert.deepEqual(restored.report, source.first.report);
   assert.deepEqual(restored.state.config, source.first.state.config);
-  const resumed = await page.resume(source.first.researchId);
+  const resumed = await closePartial(page, await page.resume(source.first.researchId));
   assert.equal(resumed.state.phase, 'COMPLETED');
   assert.equal(resumed.state.budget.usedCalls, 3);
   assert.deepEqual(source.transport, ['1:work', '2:analyst', '3:analyst']);
@@ -200,7 +201,8 @@ test('a copy taken before the evaluation continues it after the restore, without
   const there = await browser();
   await there.restoreCopy(source.dir, key);
   const transport = [];
-  const resumed = await there.page({ dir: source.dir, analyst: [answer('COMPLETE')], transport }).resume(source.first.researchId);
+  const page = there.page({ dir: source.dir, analyst: [answer('COMPLETE')], transport });
+  const resumed = await closePartial(page, await page.resume(source.first.researchId));
   assert.equal(resumed.state.phase, 'COMPLETED');
   assert.deepEqual(transport, ['2:analyst']);
 });
@@ -217,7 +219,7 @@ test('a request with an unknown outcome stays for a human choice after the resto
   assert.equal((await page.snapshot(source.first.researchId)).unknown, true);
   assert.equal((await page.resume(source.first.researchId)).state.phase, 'RECONCILE');
   await page.resolveUnknown(source.first.researchId, 'abandon');
-  assert.equal((await page.resume(source.first.researchId)).state.phase, 'COMPLETED');
+  assert.equal((await closePartial(page, await page.resume(source.first.researchId))).state.phase, 'COMPLETED');
   assert.deepEqual(source.transport, ['1:work', '2:analyst', '3:analyst']);
 });
 
@@ -316,7 +318,8 @@ test('backup records left by lost local data restart from the copy and research 
   await there.restoreCopy(source.dir, key);
   const reset = await metadata.get(researchId);
   assert.deepEqual([reset.pendingCommitIds, reset.lastBackupId, reset.blocked], [[], key, true]);
-  const resumed = await there.page({ dir: source.dir, analyst: source.analyst, transport: source.transport }).resume(researchId);
+  const page = there.page({ dir: source.dir, analyst: source.analyst, transport: source.transport });
+  const resumed = await closePartial(page, await page.resume(researchId));
   assert.equal(resumed.state.phase, 'COMPLETED');
 });
 

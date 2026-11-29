@@ -8,7 +8,8 @@ const { createBasicAdapter } = require('../disput/thecycle/basic-adapter.js');
 const { createController } = require('../disput/thecycle/controller.js');
 const context = require('../disput/thecycle/circle-context.js');
 const policyApi = require('../disput/thecycle/circle-policy.js');
-const { createCircleRunner } = require('./thecycle-legacy-runner.js');
+const { createCircleRunner } = require('../disput/thecycle/circle-runtime.js');
+const assert = require('node:assert/strict');
 const { createBackupGate } = require('../disput/thecycle/backup-gate.js');
 installKeyRange();
 const clone = (v) => JSON.parse(JSON.stringify(v));
@@ -50,4 +51,13 @@ async function fixture({ models = ['GPT'], analystAnswers = [], verifierAnswers 
     createBackup: async () => ({ gate, close() {} }), uuid: () => String(++seq) });
   return { runner, store, indexedDB, sent, begins };
 }
-module.exports = { fixture, json, isAnalyst, isVerifier, createStateStore, clone };
+// COMPLETE без доказанной проверки даёт паузу PARTIAL_COMPLETE (F5): тест видит паузу явно, затем закрывает её как владелец.
+async function closePartial(runner, result) {
+  assert.equal(result.state.phase, 'PAUSED');
+  assert.equal(result.state.lastDecision.reason, 'PARTIAL_COMPLETE');
+  const closed = await runner.resolveUnknown(result.researchId, 'close');
+  assert.equal(closed.state.phase, 'COMPLETED'); assert.equal(closed.state.finalStatus, 'PARTIAL');
+  assert.equal(closed.state.lastDecision.reason, 'OWNER_CLOSED_PARTIAL');
+  return closed;
+}
+module.exports = { closePartial, fixture, json, isAnalyst, isVerifier, createStateStore, clone };

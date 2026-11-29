@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { fixture, json, isAnalyst, createStateStore } = require('./thecycle-g3-fixture.js');
+const { closePartial, fixture, json, isAnalyst, createStateStore } = require('./thecycle-g3-fixture.js');
 const REF = 'cycle=1 step=1 model=GPT';
 const round = (ref, extra = {}, model = 'GPT') => ({ ref, kind: 'round', models: [{ name: model }], ...extra });
 const change = (schema) => json({ action: 'CHANGE_STRATEGY', reason: 'другая стратегия', refs: [REF], schema });
@@ -15,7 +15,7 @@ const rejected = (r, pattern) => {
 
 test('valid schema: the next work cycle runs by it (policy forced to auto), stored on the analyst packet and survives reopening', async () => {
   const x = await fixture({ analystAnswers: [change(newSchema()), done] });
-  const r = await x.runner.start({ task: 'Solve it', maxCalls: 10 });
+  const r = await closePartial(x.runner, await x.runner.start({ task: 'Solve it', maxCalls: 10 }));
   assert.equal(r.state.phase, 'COMPLETED');
   assert.deepEqual(x.begins.map((b) => b.ref), ['work', 'single', 'NEWSTRATEGY', 'single']); // work, analyst, new work, analyst
   const newCycle = x.sent[2];
@@ -36,7 +36,7 @@ test('valid schema: the next work cycle runs by it (policy forced to auto), stor
 
 test('after a strategy change the following work cycle keeps the new schema and counts as work evidence', async () => {
   const x = await fixture({ analystAnswers: [change(newSchema()), json({ action: 'CONTINUE', reason: 'ещё', refs: [REF] }), done] });
-  const r = await x.runner.start({ task: 'Solve it', maxCalls: 10 });
+  const r = await closePartial(x.runner, await x.runner.start({ task: 'Solve it', maxCalls: 10 }));
   assert.equal(r.state.phase, 'COMPLETED');
   assert.deepEqual(x.begins.map((b) => b.ref), ['work', 'single', 'NEWSTRATEGY', 'single', 'NEWSTRATEGY', 'single']);
   assert.match(x.sent[4].text, /Work GPT 1/); assert.match(x.sent[4].text, /Work GPT 2/); // both work cycles are evidence
@@ -86,7 +86,7 @@ test('schema that does not fit the analyst prompt is rejected with SCHEMA_TOO_LA
 test('analyst task carries the new-schema rules with real models and budget; a schema built by them is accepted', async () => {
   const bySchema = { schemaVersion: 1, origin: 'user', steps: [round('r1', { input: 'none', task: 'A' }), round('r2', { input: 'previous', task: 'B' })] };
   const x = await fixture({ analystAnswers: [change(bySchema), done] });
-  const r = await x.runner.start({ task: 'Solve it', maxCalls: 10 });
+  const r = await closePartial(x.runner, await x.runner.start({ task: 'Solve it', maxCalls: 10 }));
   assert.equal(r.state.phase, 'COMPLETED');
   const text = x.sent[1].text;
   assert.ok(isAnalyst(text));

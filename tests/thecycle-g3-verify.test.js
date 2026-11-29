@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { fixture, json, isVerifier } = require('./thecycle-g3-fixture.js');
+const { closePartial, fixture, json, isVerifier } = require('./thecycle-g3-fixture.js');
 const { parseVerification, COVERS_TASK } = require('../disput/thecycle/circle-policy.js');
 const REF = 'cycle=1 step=1 model=GPT';
 const proc = [{ id: 'p1', check: 'пересчитать' }, { id: 'p2', check: 'найти контрпример' }];
@@ -40,7 +40,7 @@ test('verifier is a third model: not in refs, not the analyst, not a work answer
 
 test('no third model: the check runs by a non-analyst, UNPROVEN, never VERIFIED_SOLUTION', async () => {
   const x = await fixture({ models: TWO, analystAnswers: [verify, complete], verifierAnswers: [verdict('VERIFIED')] });
-  const r = await x.runner.start({ task: 'Solve it', maxCalls: 12 });
+  const r = await closePartial(x.runner, await x.runner.start({ task: 'Solve it', maxCalls: 12 }));
   assert.equal(x.sent.filter((s) => isVerifier(s.text))[0].model, 'Claude'); // analyst is GPT
   const rec = (await x.store.getPacket(r.researchId, 3)).decision.detail.verificationRecord;
   assert.equal(rec.independence, 'UNPROVEN'); assert.equal(rec.verdict, 'INSUFFICIENT');
@@ -57,7 +57,7 @@ test('verifier prompt larger than 0.8 of maxPromptChars pauses before sending', 
 
 test('no other model: the check runs but is UNPROVEN; VERIFIED is downgraded and VERIFIED_SOLUTION is impossible', async () => {
   const x = await fixture({ models: ['GPT'], analystAnswers: [verify, complete], verifierAnswers: [verdict('VERIFIED')] });
-  const r = await x.runner.start({ task: 'Solve it', maxCalls: 10 });
+  const r = await closePartial(x.runner, await x.runner.start({ task: 'Solve it', maxCalls: 10 }));
   assert.equal(x.sent.filter((s) => isVerifier(s.text))[0].model, 'GPT');
   const rec = (await x.store.getPacket(r.researchId, 3)).decision.detail.verificationRecord;
   assert.equal(rec.independence, 'UNPROVEN'); assert.equal(rec.verdict, 'INSUFFICIENT'); assert.ok(rec.downgrades.length);
@@ -84,7 +84,7 @@ test('incomplete, extra, repeated or unknown checks lower the verdict to INSUFFI
 
 test('incomplete checks in a live run: INSUFFICIENT, COMPLETE gives PARTIAL', async () => {
   const x = await fixture({ models: TWO, analystAnswers: [verify, complete], verifierAnswers: [verdict('VERIFIED', [checks()[0]])] });
-  const r = await x.runner.start({ task: 'Solve it', maxCalls: 12 });
+  const r = await closePartial(x.runner, await x.runner.start({ task: 'Solve it', maxCalls: 12 }));
   const rec = (await x.store.getPacket(r.researchId, 3)).decision.detail.verificationRecord;
   assert.equal(rec.verdict, 'INSUFFICIENT');
   assert.equal(r.state.finalStatus, 'PARTIAL');
@@ -100,7 +100,7 @@ test('invalid verifier JSON pauses with DECISION_FORMAT_INVALID, no retry', asyn
 test('COMPLETE after a work cycle that followed the verification is only PARTIAL', async () => {
   const cont = json({ action: 'CONTINUE', reason: 'ещё', refs: [REF] });
   const x = await fixture({ models: TWO, analystAnswers: [verify, cont, complete], verifierAnswers: [verdict('VERIFIED')] });
-  const r = await x.runner.start({ task: 'Solve it', maxCalls: 20 });
+  const r = await closePartial(x.runner, await x.runner.start({ task: 'Solve it', maxCalls: 20 }));
   assert.equal(r.state.phase, 'COMPLETED'); assert.equal(r.state.finalStatus, 'PARTIAL');
 });
 
@@ -149,9 +149,11 @@ test('P6: verifies допустим только при COMPLETE', () => {
 // P6 (замечания GPT): реестр обязателен; изоляция проверяющего — по фактически отправленному запросу; привязка к ревизии.
 const noKn = json({ action: 'VERIFY', reason: 'r', refs: ['cycle=1 step=1 model=DeepSeek'], claim: 'x=1', procedure: proc });
 const completeK2 = json({ action: 'COMPLETE', reason: 'ok', refs: [REF], verifies: 'k1' });
-const run6 = async (analystAnswers, extra = {}) => {
+// partial: сценарий кончается COMPLETE без доказанной проверки — пауза PARTIAL_COMPLETE видна явно, затем владелец закрывает.
+const run6 = async (analystAnswers, { partial = false, ...extra } = {}) => {
   const x = await fixture({ models: ['GPT', 'DeepSeek', 'Qwen'], workSchema: work2, analystAnswers, verifierAnswers: [verdict('VERIFIED')], ...extra });
-  const r = await x.runner.start({ task: 'Solve it', maxCalls: 12 });
+  const started = await x.runner.start({ task: 'Solve it', maxCalls: 12 });
+  const r = partial ? await closePartial(x.runner, started) : started;
   const rec = (await x.store.getPacket(r.researchId, 3)).decision.detail.verificationRecord;
   return { x, r, rec };
 };
@@ -163,13 +165,13 @@ test('P6: без реестра знаний VERIFIED_SOLUTION невозмож�
 });
 
 test('P6: запрос проверяющему не зафиксирован в журнале отправки — независимость UNPROVEN, финал PARTIAL', async () => {
-  const { r, rec } = await run6([verifyDS, completeK2], { noJournal: true });
+  const { r, rec } = await run6([verifyDS, completeK2], { partial: true, noJournal: true });
   assert.equal(rec.independence, 'UNPROVEN'); assert.match(rec.downgrades.join(' '), /не зафиксирован/);
   assert.equal(r.state.finalStatus, 'PARTIAL');
 });
 
 test('P6: в отправленный проверяющему запрос попал чужой ответ — независимость UNPROVEN, финал PARTIAL', async () => {
-  const { r, rec } = await run6([verifyDS, completeK2], { verifierJournalSuffix: ' ' + verifyDS });
+  const { r, rec } = await run6([verifyDS, completeK2], { partial: true, verifierJournalSuffix: ' ' + verifyDS });
   assert.equal(rec.independence, 'UNPROVEN'); assert.match(rec.downgrades.join(' '), /ответ другой модели/);
   assert.equal(r.state.finalStatus, 'PARTIAL');
 });
