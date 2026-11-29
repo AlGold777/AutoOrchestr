@@ -34,7 +34,7 @@
    "pipeline": "P7 Gemini-DS",
    "taskFile": "docs/TheCycle/runs/P7-live_2026-11-28/schema/task1.txt",
    "maxCalls": 25,
-   "status": "queued"
+   "status": "running"
   },
   {
    "id": "p7-r6",
