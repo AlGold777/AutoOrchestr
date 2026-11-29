@@ -99,7 +99,7 @@
 
     // Upper bound of the model requests of one execution: every enabled participant of every round,
     // once per attempt (execute runs Basic with maxAttempts 1, so a rejected answer is not resent). The one extra request
-    // for an empty answer (freshTabRetry) is not counted here: it takes only what is left of maxCalls.
+    // for an empty answer (freshTabRetry) is not counted here: it takes only what is left of maxCalls after the calls of the later steps.
     const ATTEMPTS = 1;
     function estimateCalls(schema, { resumeFrom = null } = {}) {
       const reused = resumeFrom ? resumeSnapshot(resumeFrom, schemaApi.assemble(clone(schema), { roleText: () => '' })).count : 0;
@@ -197,7 +197,10 @@
         // B: the one extra request for an empty answer (a new tab) uses only the budget that is left: without it the request is
         // not made and the run goes on (the engine writes «повтор пропущен: бюджет» into the history). The reserve of the analyst
         // is outside maxCalls already.
-        if (meta?.freshRetry && reservedCalls + models.length > maxCalls) throw Object.assign(new Error('retry_skipped'), { code: 'retry_skipped', reason: 'budget' });
+        // The steps after the current one are paid first: the repeat must not take their calls.
+        const laterCalls = meta?.freshRetry
+          ? steps.filter((later, at) => later.kind === 'round' && at > meta.step).reduce((sum, later) => sum + activeModels(later).length * ATTEMPTS, 0) : 0;
+        if (meta?.freshRetry && reservedCalls + models.length + laterCalls > maxCalls) throw Object.assign(new Error('retry_skipped'), { code: 'retry_skipped', reason: 'budget' });
         if (reservedCalls + models.length > maxCalls) throw stop('BUDGET_EXHAUSTED');
         const batchId = runId + ':batch:' + (++batchSeq);
         const request = { batchId, models: [...models], prompts, meta };

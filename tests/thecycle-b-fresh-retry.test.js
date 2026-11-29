@@ -188,3 +188,28 @@ test('the bridge sends the repeat in a new tab and the verifier stays in a fresh
   // after the repeat the tab is new for the run: newTab is true, so the independence of the verifier is kept
   assert.equal(newTabByModel(['DeepSeek'], [], ['DeepSeek']).DeepSeek, true);
 });
+
+// The cap of a cycle is often the estimate of the cycle: the repeat must leave the calls of the later steps alone.
+const twoByTwo = { schemaVersion: 1, origin: 'user', run: { policy: 'auto' }, steps: [
+  { ref: 'r1', kind: 'round', models: [{ name: 'GPT' }, { name: 'Claude' }] },
+  { ref: 'r2', kind: 'round', input: 'previous', models: [{ name: 'GPT' }, { name: 'Claude' }] }] };
+const claudeEmptyFirst = (name, n) => (name === 'Claude' && n === 1 ? EMPTY : ok(name, n));
+
+test('the repeat does not take the calls of the later steps: skipped with the note, step 2 runs, no BUDGET_EXHAUSTED', async () => {
+  const x = setup({ schema: twoByTwo, maxCalls: 4, script: claudeEmptyFirst });
+  const report = await x.exec();
+  assert.equal(x.sends.length, 2);
+  assert.equal(x.sends.filter((s) => s.meta.freshRetry).length, 0);
+  assert.equal(report.history.filter((e) => e.note === 'повтор пропущен: бюджет').length, 1);
+  assert.equal(report.steps.length, 2);
+  assert.notEqual(report.status, 'BUDGET_EXHAUSTED');
+  assert.ok(!x.journal.some((e) => /BUDGET_EXHAUSTED/.test(JSON.stringify(e))));
+});
+
+test('the budget covers the repeat and the later steps: the repeat goes', async () => {
+  const x = setup({ schema: twoByTwo, maxCalls: 5, script: claudeEmptyFirst });
+  const report = await x.exec();
+  assert.equal(x.sends.filter((s) => s.meta.freshRetry).length, 1);
+  assert.equal(x.sends.length, 3);
+  assert.equal(report.status, 'PIPELINE_COMPLETE');
+});

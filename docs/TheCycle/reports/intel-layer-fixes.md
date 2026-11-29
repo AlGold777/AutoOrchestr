@@ -311,4 +311,5 @@
 - Бюджет: отдельный пакет, учёт в `reservedCalls` и `usedCalls`; при нехватке повтор пропускается без `BUDGET_EXHAUSTED`, в истории шага «повтор пропущен: бюджет».
 - История шага: метка автоматического повтора и причина (`empty_answer_fresh_tab`).
 - Resume и разбор неизвестного исхода понимают пакет повтора; повтор проверяющего сохраняет признак новой вкладки (`newTabObserved`).
-- Тесты: `tests/thecycle-b-fresh-retry.test.js` (12), переписан `tests/thecycle-no-answer.test.js`, по одному-двум в `tests/thecycle-s7-newtab.test.js` и `tests/thecycle-resume-recovery.test.js`.
+- Повтор не отбирает вызовы следующих шагов: разрешён, только если `reservedCalls` + модели повтора + вызовы всех участников шагов после текущего не больше `maxCalls` (`laterCalls` в `guardedSend`); иначе «повтор пропущен: бюджет».
+- Тесты: `tests/thecycle-b-fresh-retry.test.js` (14), переписан `tests/thecycle-no-answer.test.js`, по одному-двум в `tests/thecycle-s7-newtab.test.js` и `tests/thecycle-resume-recovery.test.js`.
