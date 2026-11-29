@@ -71,7 +71,7 @@
    "verifiers": [
     "gpt"
    ],
-   "status": "running"
+   "status": "done"
   },
   {
    "id": "p7-r10",
@@ -81,7 +81,7 @@
    "verifiers": [
     "gpt"
    ],
-   "status": "running"
+   "status": "done"
   }
  ]
 }

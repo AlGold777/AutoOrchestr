@@ -10,7 +10,7 @@ old=$(cat "$O/watchdog.pid" 2>/dev/null)
 echo $$ > "$O/watchdog.pid"
 ARCH_NEEDLE=$(cat "$O/architect-needle" 2>/dev/null)   # подстрока адреса чата архитектора; файл вне репозитория
 RUNJS="$O/run-state.js"; cat > "$RUNJS" <<'JS'
-(()=>{const b=document.querySelector('#debate-run-toggle-btn');const s=(document.querySelector('#circle-status-output')||{}).textContent||'';return JSON.stringify({run:!!b&&/Остановить/.test(b.title||''),modal:[...document.querySelectorAll('dialog[open],[role=dialog]')].filter(e=>e.offsetParent).length,rid:(s.match(/circle-[0-9a-f-]{36}/)||[''])[0]})})()
+(()=>{const b=document.querySelector('#debate-run-toggle-btn');const s=(document.querySelector('#circle-status-output')||{}).textContent||'';return JSON.stringify({run:!!b&&/Остановить/.test(b.title||''),modal:[...document.querySelectorAll('dialog[open],[role=dialog],[role=alertdialog],.modal,.modal-content,.choice-dialog,#confirm-modal')].filter(e=>e.getClientRects().length&&getComputedStyle(e).visibility!=='hidden').filter((e,i,a)=>!a.some(o=>o!==e&&o.contains(e))).length,rid:(s.match(/circle-[0-9a-f-]{36}/)||[''])[0]})})()
 JS
 json(){ python3 -I -c 'import json,sys;d=json.loads(sys.argv[1]);print(d[sys.argv[2]])' "$1" "$2" 2>/dev/null; }
 alert(){ # $1 вид, $2 ключ повтора, $3 текст, $4 файл с телом (необязательно). 0 — событие новое.
