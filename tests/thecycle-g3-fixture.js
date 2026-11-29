@@ -17,7 +17,7 @@ const json = (o) => JSON.stringify(o);
 const isAnalyst = (t) => t.includes('Ты управляешь исследованием');
 const isVerifier = (t) => t.includes('Ты независимый проверяющий');
 
-async function fixture({ models = ['GPT'], analystAnswers = [], verifierAnswers = [], workSchema = null, policyOverride = null, noJournal = false, verifierJournalSuffix = '', oldTabs = [], storeWrap = null, workAnswer = null, newTabOf = null } = {}) {
+async function fixture({ models = ['GPT'], analystAnswers = [], verifierAnswers = [], workSchema = null, policyOverride = null, noJournal = false, verifierJournalSuffix = '', oldTabs = [], storeWrap = null, workAnswer = null, newTabOf = null, unanswered = null, telemetry = undefined } = {}) {
   const indexedDB = createFakeIndexedDB();
   const store = await createStateStore({ indexedDB });
   const values = new Map(), sent = [], metadata = new Map(), begins = []; let seq = 0, backups = 0, work = 0; const opened = new Map();
@@ -26,6 +26,7 @@ async function fixture({ models = ['GPT'], analystAnswers = [], verifierAnswers 
     capture: () => ({ models, errors: [], schema: workSchema || { schemaVersion: 1, origin: 'user', run: { policy: 'manual' },
       steps: [{ ref: 'r1', kind: 'round', models: models.map((name) => ({ name })) }] } }),
     accept: () => ({ ok: true }), roleText: () => '',
+    ...(unanswered ? { async reread() { return { found: false, reason: 'no_reply' }; }, settings: () => ({ waitMinutes: 0.001, skipNoAnswer: false }) } : {}),
     begin({ runId, schema }) { begins.push({ runId, ref: schema.steps[0].task || (schema.steps[0].input === 'none' ? 'single' : 'work') }); }, end() {},
     async send(names, byModel, meta) {
       const out = {};
@@ -39,6 +40,7 @@ async function fixture({ models = ['GPT'], analystAnswers = [], verifierAnswers 
         if (isAnalyst(text)) answer = analystAnswers.shift();
         else if (isVerifier(text)) answer = verifierAnswers.shift();
         else { work++; answer = workAnswer ? workAnswer(name, work, text) : 'Work ' + name + ' ' + work; }
+        if (unanswered && unanswered(name, work)) { out[name] = { text: '', status: 'NO_RESPONSE', answered: false, attribution: '', newTab: false }; continue; }
         out[name] = { text: answer, status: 'SUCCESS', answered: true, newTab: newTabOf ? newTabOf(name, meta) === true : !runOpened.has(name) && !oldTabs.includes(name) };
         runOpened.add(name);
       }
@@ -51,8 +53,8 @@ async function fixture({ models = ['GPT'], analystAnswers = [], verifierAnswers 
     backup: { async save(key, { requiredCommitId }) { backups++; return { key, verified: true, packetCommitId: requiredCommitId }; } } });
   const runner = createCircleRunner({ bridge, storage, activeStore: { async createActiveStateStore() { return { store: storeWrap ? storeWrap(store) : store, database: 'test', close() {} }; } },
     controllerApi: { createController }, adapterApi: { createBasicAdapter }, contextApi: context, policyApi: policyOverride || policyApi,
-    createBackup: async () => ({ gate, close() {} }), uuid: () => String(++seq) });
-  return { runner, store, indexedDB, sent, begins };
+    createBackup: async () => ({ gate, close() {} }), uuid: () => String(++seq), ...(telemetry ? { telemetry } : {}) });
+  return { runner, store, indexedDB, sent, begins, storage };
 }
 // COMPLETE без доказанной проверки даёт паузу PARTIAL_COMPLETE (F5): тест видит паузу явно, затем закрывает её как владелец.
 async function closePartial(runner, result) {

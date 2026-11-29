@@ -34,3 +34,22 @@ test('A: обычный цикл latest-summary — сводка последн�
   assert.match(analyst.text, /\[cycle=1 step=2 model=DeepSeek\]/);
   assert.doesNotMatch(analyst.text, /СВОДКА НЕПОЛНАЯ: шаг/);
 });
+
+test('A, сценарий №2 сквозной: единственная модель шага 2 выбыла, шаг пропущен — аналитик получает ответы шага 1, источник earlier-step', async () => {
+  const work = { schemaVersion: 1, origin: 'user', run: { policy: 'manual' }, steps: [
+    { ref: 'r1', kind: 'round', models: [{ name: 'Gemini' }] },
+    { ref: 'r2', kind: 'round', models: [{ name: 'DeepSeek' }], input: 'previous' }] };
+  const events = [];
+  const x = await fixture({ models: ['Gemini', 'DeepSeek'], workSchema: work, telemetry: { async append(type, data) { events.push({ type, ...data }); } },
+    unanswered: (name) => name === 'DeepSeek',
+    analystAnswers: [json({ action: 'COMPLETE', reason: 'стоп', refs: ['cycle=1 step=1 model=Gemini'] })] });
+  await x.runner.start({ task: '[CIRCLE_CONTEXT: latest-summary]\nSolve it', maxCalls: 10 });
+  const analyst = x.sent.find((s) => isAnalyst(s.text));
+  assert.ok(analyst, 'аналитик получил запрос');
+  assert.match(analyst.text, /СВОДКА НЕПОЛНАЯ/);
+  assert.match(analyst.text, /\[cycle=1 step=1 model=Gemini\]/);
+  const ready = events.find((e) => e.type === 'CONTEXT_READY' && e.context?.role === 'analyst');
+  assert.ok(ready, 'CONTEXT_READY записан');
+  assert.equal(ready.context.summarySource, 'earlier-step');
+  assert.equal(ready.context.summaryStep, 1);
+});

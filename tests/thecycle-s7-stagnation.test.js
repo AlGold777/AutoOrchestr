@@ -26,3 +26,28 @@ test('S7 E: VERIFY на пределе разрешён', async () => {
   assert.notEqual(r.state.lastDecision.reason, 'STAGNATION');
   assert.ok(r.state.lastCommittedPacket >= 6);
 });
+
+const stratSchema = (task) => ({ schemaVersion: 1, origin: 'user', run: { policy: 'manual' }, steps: [{ ref: 'r1', kind: 'round', models: [{ name: 'GPT' }], task }] });
+const wait = json({ action: 'WAIT_OWNER', reason: 'стоп', refs: [], question: 'q' });
+const change = (n, extra) => json({ action: 'CHANGE_STRATEGY', reason: 'смена', refs: [REF], knowledge: claim(n), ...extra });
+
+test('S7 E: CHANGE_STRATEGY рвёт серию', async () => {
+  // без разрыва четвёртый CONTINUE подряд (после двух CONTINUE, смены и ещё двух) остановился бы по STAGNATION
+  const { r } = await run([cont(1), cont(2), change(3, { schema: stratSchema('A') }), cont(4), cont(5), wait]);
+  assert.equal(r.state.lastDecision.reason, 'WAIT_OWNER');
+});
+
+test('S7 E: rollbackTo рвёт серию', async () => {
+  const { r } = await run([cont(1), cont(2), change(3, { rollbackTo: 1 }), cont(4), cont(5), wait]);
+  assert.equal(r.state.lastDecision.reason, 'WAIT_OWNER');
+});
+
+test('S7 E: подтверждённый результат (SUPPORTED в знаниях) обнуляет серию', async () => {
+  const sup = { bases: [{ id: 'b2', kind: 'REPRODUCIBLE_CHECK', ref: { cycleId: 7, step: 1, model: 'Qwen' }, provenance: { model: 'Qwen', role: 'verify' } }],
+    claims: [{ id: 'k1', rev: 4, statement: 'утверждение 3', status: 'SUPPORTED', basisRefs: ['b2'] }] };
+  const verified = json({ verdict: 'VERIFIED', checks: [{ id: 'p1', result: 'PASS', evidence: 'e' }, { id: 'COVERS_TASK', result: 'PASS', evidence: 'e' }], limitations: [] });
+  const x = await fixture({ models: ['GPT', 'Qwen'], workSchema: work, verifierAnswers: [verified],
+    analystAnswers: [cont(1), cont(2), verify(3), json({ action: 'CONTINUE', reason: 'ещё', refs: [REF], knowledge: sup }), cont(5), cont(6), wait] });
+  const r = await x.runner.start({ task: 'Solve it', maxCalls: 60 });
+  assert.equal(r.state.lastDecision.reason, 'WAIT_OWNER', JSON.stringify(r.state.lastDecision));
+});

@@ -605,6 +605,9 @@ function createPolicy({registry,models=null,validateSchema=null,estimateCalls=nu
     const hint='; точка возврата — в динамике исследования';
     if(!target||role(target.pipelineRef)!=='work')return reject(['rollbackTo: цикл '+d.rollbackTo+' не рабочий'+hint]);
     const loaded=await schemaOfRef({store,state,ref:target.pipelineRef,loadPipeline});
+    // S7: версия схемы цикла не подтверждена (нет записанного хеша и копии расходятся, либо хеш не совпал) — откат запрещён.
+    const entry=!/:schema:c\d+$/.test(target.pipelineRef)&&typeof loadPipeline==='function'?await loadPipeline(target.pipelineRef):null;
+    if(entry?.unverified)return reject(['rollbackTo: версия схемы цикла '+d.rollbackTo+' недоступна'+hint]);
     if(!isObj(loaded))return reject(['rollbackTo: схема цикла '+d.rollbackTo+' недоступна'+hint]);
     schema=copy(loaded);detail.rollbackTo=d.rollbackTo;
    }else schema=copy(d.schema);
@@ -662,7 +665,7 @@ function createPolicy({registry,models=null,validateSchema=null,estimateCalls=nu
  };
 }
 
-const api=Object.freeze({ownerPartText,ownerBlockText,curTaskVersion,workCost,strategyRulesText,ANALYST_PROMPT,VERIFIER_PROMPT,ACTIONS,COVERS_TASK,standardText,dynamics,buildAnalystTask,buildAnalystSchema,buildVerifierSchema,buildVerifierTask,verificationText,parseVerification,roleOf,cycleOfRef,summaryInfo,summaryFromAnswers,budgetText,parseDecision,createPolicy});
+const api=Object.freeze({ownerPartText,ownerBlockText,curTaskVersion,workCost,strategyRulesText,ANALYST_PROMPT,VERIFIER_PROMPT,ACTIONS,COVERS_TASK,standardText,dynamics,buildAnalystTask,buildAnalystSchema,buildVerifierSchema,buildVerifierTask,verificationText,parseVerification,roleOf,cycleOfRef,schemaKey,summaryInfo,summaryFromAnswers,budgetText,parseDecision,createPolicy});
 root.TheCycleCirclePolicy=api;
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 })(typeof window!=='undefined'?window:globalThis);

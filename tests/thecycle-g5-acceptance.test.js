@@ -36,7 +36,7 @@ const complete = (ref) => json({ action: 'COMPLETE', reason: 'готово', ref
 const cycleOf = (runId) => Number(/:cycle:(\d+)$/.exec(runId)[1]);
 
 // opts.analyst / opts.verifier: array of answers (shifted) or function(ctx). opts.onSend(ctx, meta): a non-undefined result replaces the answer.
-function harness({ models = ['GPT'], workSchema = null, analyst = [], verifier = [], onSend = null, createBackup, withReread = false } = {}) {
+function harness({ models = ['GPT'], workSchema = null, analyst = [], verifier = [], onSend = null, createBackup, withReread = false, stagnationLimit = undefined } = {}) {
   const indexedDB = createFakeIndexedDB();
   const transport = [], values = new Map(), metadata = new Map(), perRun = new Map();
   const hooks = { reread: async () => ({ found: false, reason: 'no_own_turn' }), rereads: [] };
@@ -75,7 +75,7 @@ function harness({ models = ['GPT'], workSchema = null, analyst = [], verifier =
     backup: { async save(key, { requiredCommitId }) { backups++; return { key, verified: true, packetCommitId: requiredCommitId }; } } });
   const x = { transport, values, hooks, indexedDB, metadata, queues, bridge: withReread ? bridge : Object.assign({}, bridge, { reread: undefined }) };
   x.make = (useStore, extra = {}) => createCircleRunner({ bridge: x.bridge, storage, activeStore: { async createActiveStateStore() { return { store: useStore, database: 'test', close() {} }; } },
-    controllerApi: { createController }, adapterApi: { createBasicAdapter }, contextApi: context, policyApi: { ...policyApi, createPolicy: (o) => policyApi.createPolicy({ ...o, stagnationLimit: 100 }) }, reconcileApi: reconciliation, telemetry: null,
+    controllerApi: { createController }, adapterApi: { createBasicAdapter }, contextApi: context, policyApi: { ...policyApi, createPolicy: (o) => policyApi.createPolicy({ ...o, ...(stagnationLimit ? { stagnationLimit } : {}) }) }, reconcileApi: reconciliation, telemetry: null,
     createBackup: createBackup === undefined ? async () => ({ gate, close() {} }) : createBackup, uuid: () => String(++seq), ...extra });
   x.init = async () => {
     store = await createStateStore({ indexedDB }); x.store = store;
@@ -123,7 +123,7 @@ async function invariants(x, ids, extraUsed = {}) {
 }
 
 test('1. sixty work+analyst cycles: one send per batch, budget = sends, summary context does not grow, packets 1..120 in a row', async () => {
-  const x = await harness({ workSchema: summarySchema, analyst: (ctx) => (ctx.cycle === 120 ? complete(refOf(119, 2)) : contK(refOf(ctx.cycle - 1, 2), ctx.cycle)) }).init();
+  const x = await harness({ stagnationLimit: 100, workSchema: summarySchema, analyst: (ctx) => (ctx.cycle === 120 ? complete(refOf(119, 2)) : contK(refOf(ctx.cycle - 1, 2), ctx.cycle)) }).init();
   const r = await closePartial(x.runner, await x.runner.start({ task: 'Solve it', maxCalls: 200, contextMode: 'latest-summary' }));
   assert.equal(r.state.phase, 'COMPLETED'); assert.equal(r.state.finalStatus, 'PARTIAL');
   assert.equal(x.transport.length, 180); assert.equal(r.state.budget.usedCalls, 180);

@@ -96,7 +96,7 @@ function createCircleRunner({bridge,storage=root.chrome?.storage?.local,
  // One assembly for start and resume: schema registry, pipeline loader, adapter, controller.
  // cfg: the research config saved under thecycle.circle.research.<id> and in the research state. backupRef.gate is filled once the backup is open.
  function assemble(id,cfg,{store,emit,session,backupRef}){
-  const {schema,pipelineRef:ref,models,contextMode,maxCallsPerCycle,maxPromptChars}=cfg;
+  const {schema,pipelineRef:ref,models,contextMode,maxCallsPerCycle,maxPromptChars,schemaUnverified}=cfg;
   // Registry of cycle schemas: the work schema and (when the policy module is present) the analyst schema built from it.
   const registry=[{ref,role:'work'}],schemas=new Map([[ref,schema]]);
   let analyst=null;
@@ -109,7 +109,7 @@ function createCircleRunner({bridge,storage=root.chrome?.storage?.local,
  // Schemas created by decisions live on the analyst packet (IndexedDB): found by ref also after the database is reopened.
   const loadPipeline=async value=>{
    const entry=registry.find(e=>e.ref===value);
-   if(entry)return {ref:value,role:entry.role,schema:schemas.get(value),reserveCalls:policyApi&&entry.role==='work'?1:0,holdCalls:policyApi&&entry.role==='work'?RESERVE_CALLS:0};
+   if(entry)return {ref:value,role:entry.role,schema:schemas.get(value),...(schemaUnverified&&value===ref?{unverified:true}:{}),reserveCalls:policyApi&&entry.role==='work'?1:0,holdCalls:policyApi&&entry.role==='work'?RESERVE_CALLS:0};
    const role=policyApi?.roleOf?policyApi.roleOf(registry,value):null;
    const cycle=policyApi?.cycleOfRef?policyApi.cycleOfRef(value):null;
    if(!role||!cycle||!store||!value.startsWith('thecycle:circle:'+id+':'))return null;
@@ -460,7 +460,8 @@ async function drive({id,store,controller,observedGate,loadPipeline,schema,sessi
    active=await activeStore.createActiveStateStore();
    const store=active.store;
    await emit('SCHEMA_CAPTURED',{schema,database:active.database,pipelineRef:ref});
-   const cfg={schema,pipelineRef:ref,models,contextMode,maxCallsPerCycle,maxPromptChars};
+   // S7: хеш исходной схемы — в состоянии исследования; при Resume схему берут оттуда, а не из панели или хранилища страницы.
+   const cfg={schema,schemaHash:policyApi?.schemaKey?policyApi.schemaKey(schema):undefined,pipelineRef:ref,models,contextMode,maxCallsPerCycle,maxPromptChars};
    const backupRef={gate:null};
    const parts=assemble(id,cfg,{store,emit,session,backupRef});
    await parts.check();
@@ -529,14 +530,20 @@ async function drive({id,store,controller,observedGate,loadPipeline,schema,sessi
    if(ownerInput&&state.phase!=='PAUSED')throw Error('CIRCLE_INPUT_INVALID');
    // S4: вывод и метод владельца принимаются только при привязке к утверждению; проверка до подъёма лимита.
    if(ownerInput?.result&&!(await store.ownerBinding(id)))throw Error('CIRCLE_INPUT_INVALID');
-   const saved=stored?.schema?stored:state.config;
-   if(!saved?.schema||!saved.pipelineRef||!Array.isArray(saved.models))throw Error('CIRCLE_RESEARCH_NOT_FOUND');
+   const saved0=stored?.schema?stored:state.config;
+   if(!saved0?.schema||!saved0.pipelineRef||!Array.isArray(saved0.models))throw Error('CIRCLE_RESEARCH_NOT_FOUND');
+   // S7: схему цикла хранит состояние исследования (переживает перезапуск, резервную копию и восстановление); копия страницы может быть правлена.
+   const sk=policyApi?.schemaKey;
+   const fromState=(state.config?.schema&&typeof state.config.schema==='object')?state.config:null;
+   const saved=fromState?{...saved0,schema:fromState.schema,schemaHash:fromState.schemaHash}:saved0;
+   // Версия исходной схемы подтверждена: записанный хеш совпал; без хеша (старая версия) — копии страницы и состояния совпали.
+   const schemaUnverified=!!sk&&(fromState?.schemaHash?sk(saved.schema)!==fromState.schemaHash:!!stored?.schema&&sk(stored.schema)!==sk(saved.schema));
    stopBeat=await startHeartbeat(id);await setPending(id,'ACTIVE');
    // A higher limit given at Resume: the calls already used stay used. The per-cycle limit follows it when it was the whole budget.
    const raise=mode==='resume'&&state.phase!=='COMPLETED'&&pos(maxCalls)&&maxCalls>state.budget.maxCalls;
    // Derived, not saved: the budget change stays a single write.
    const wholeBudget=!pos(saved.maxCallsPerCycle)||saved.maxCallsPerCycle>=(state.budgetHistory?.[0]?.from??state.budget.maxCalls);
-   const cfg={...saved,maxCallsPerCycle:wholeBudget?(raise?maxCalls:state.budget.maxCalls):saved.maxCallsPerCycle,
+   const cfg={...saved,schemaUnverified,maxCallsPerCycle:wholeBudget?(raise?maxCalls:state.budget.maxCalls):saved.maxCallsPerCycle,
     maxPromptChars:newPromptChars!==undefined?newPromptChars:pos(saved.maxPromptChars)?saved.maxPromptChars:48000};
    // F10: the owner changed the prompt limit at Resume; it stays for the next continuations.
    if(newPromptChars!==undefined&&newPromptChars!==saved.maxPromptChars)await storage.set({[key(id)]:{...saved,maxPromptChars:newPromptChars}});
