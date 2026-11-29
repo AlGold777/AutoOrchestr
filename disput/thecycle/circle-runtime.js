@@ -105,21 +105,22 @@ function createCircleRunner({bridge,storage=root.chrome?.storage?.local,
    schemas.set(analyst.ref,analyst.schema);
    registry.push({ref:analyst.ref,role:'analyst'});
   }
-  // Schemas created by decisions live on the analyst packet (IndexedDB): found by ref also after the database is reopened.
+  const RESERVE_CALLS=2; // P5: вызовы, которые остаются на проверку и завершение
+ // Schemas created by decisions live on the analyst packet (IndexedDB): found by ref also after the database is reopened.
   const loadPipeline=async value=>{
    const entry=registry.find(e=>e.ref===value);
-   if(entry)return {ref:value,role:entry.role,schema:schemas.get(value),reserveCalls:policyApi&&entry.role==='work'?1:0};
+   if(entry)return {ref:value,role:entry.role,schema:schemas.get(value),reserveCalls:policyApi&&entry.role==='work'?1:0,holdCalls:policyApi&&entry.role==='work'?RESERVE_CALLS:0};
    const role=policyApi?.roleOf?policyApi.roleOf(registry,value):null;
    const cycle=policyApi?.cycleOfRef?policyApi.cycleOfRef(value):null;
    if(!role||!cycle||!store||!value.startsWith('thecycle:circle:'+id+':'))return null;
-   if(schemas.has(value))return {ref:value,role,schema:schemas.get(value),reserveCalls:1};
+   if(schemas.has(value))return {ref:value,role,schema:schemas.get(value),reserveCalls:1,holdCalls:role==='work'?RESERVE_CALLS:0};
    const detail=(await store.getPacket(id,cycle))?.decision?.detail;
    let built=null;
    if(role==='work'&&detail?.action==='CHANGE_STRATEGY'&&detail.schema)built=copy(detail.schema);
    else if(role==='verify'&&detail?.action==='VERIFY'&&detail.verifier)built=policyApi.buildVerifierSchema(schema,detail.verifier);
    if(!built)return null;
    schemas.set(value,built);
-   return {ref:value,role,schema:built,reserveCalls:1};
+   return {ref:value,role,schema:built,reserveCalls:1,holdCalls:role==='work'?RESERVE_CALLS:0};
   };
   const makeAdapter=({journal:rawJournal,fence})=>{
    const journal=async event=>{const saved=await rawJournal(event);let state;try{state=await store.load(id);}catch(_){}await emit(event.type,{event,state});return saved;};
@@ -153,7 +154,6 @@ function createCircleRunner({bridge,storage=root.chrome?.storage?.local,
       catch(error){await emit('BACKUP_GATE_ERROR',{reason:method,error,durationMs:Date.now()-started});throw error;}
      };
     }
-    const RESERVE_CALLS=2; // P5: вызовы, которые остаются на проверку и завершение
     const roleOfRef=r=>policyApi?.roleOf?policyApi.roleOf(registry,r):null;
     // A cycle without a complete result (interrupted, abandoned, no answer) stays in history but is not evidence.
     const readable=async(researchId,n,partial=false)=>{try{await contextApi.readCycle(store,researchId,n,{partial});return true;}
@@ -206,7 +206,7 @@ function createCircleRunner({bridge,storage=root.chrome?.storage?.local,
     const controller=controllerApi.createController({
      store,makeAdapter,loadPipeline,
      policy:policyApi?policyApi.createPolicy({registry,models,validateSchema:probe.validate,estimateCalls:probe.estimateCalls,
-       validateSummarySchema:contextMode==='latest-summary'?contextApi.validateSummarySchema:null,maxPromptChars,reserveCalls:RESERVE_CALLS}):undefined,
+       validateSummarySchema:contextMode==='latest-summary'?contextApi.validateSummarySchema:null,maxPromptChars,reserveCalls:RESERVE_CALLS,loadPipeline}):undefined,
       resolveTask:async({state,store,pipeline,resumeCycle=null})=>{try{let context;
        if(pipeline?.role==='verify'){
         // The verifier sees only the task, the claim and the procedure: no research answers, no analyst text.
@@ -239,7 +239,7 @@ function createCircleRunner({bridge,storage=root.chrome?.storage?.local,
          if(p?.status!=='RECORDED_RESULT'||roleOfRef(p.pipelineRef)!=='work')continue;
          try{const c=await contextApi.readCycle(store,state.researchId,n);for(const a of c.answers)allowedRefs.push('cycle='+n+' step='+a.step+' model='+a.model);}catch(_){}
         }
-        const dyn=await policyApi.dynamics({store,state,role:ref=>roleOfRef(ref),reserveCalls:RESERVE_CALLS});
+        const dyn=await policyApi.dynamics({store,state,role:ref=>roleOfRef(ref),reserveCalls:RESERVE_CALLS,loadPipeline,estimateCalls:probe.estimateCalls});
         const analystModel=(analyst?.schema?.steps||[]).flatMap(st=>st?.models||[]).find(m=>m&&m.enabled!==false&&typeof m.name==='string'&&m.name.trim())?.name;
         const parts={analystModel,dynamics:dyn?dyn.text():'',task:state.task,budget:policyApi.budgetText(state.budget),schema:current,actions:policyApi.ACTIONS,verification,refs:allowedRefs.slice(-40),models,remaining:state.budget.maxCalls-state.budget.usedCalls,latestSummary:contextMode==='latest-summary'};
         let summary=policyApi.summaryFromAnswers(answers,packet.cycleId,contextMode,report.steps.length);

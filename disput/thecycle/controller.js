@@ -242,6 +242,13 @@
             await releaseIfSettled(next);
             return result(next, 'PAUSED', { reason: 'BUDGET_INSUFFICIENT_FOR_CYCLE', required: need, remaining });
           }
+          // №17: перед каждым новым рабочим циклом остаток покрывает цикл, аналитика и резерв (holdCalls); досылка незавершённого цикла (resumeFrom) не проверяется.
+          const hold = Number.isSafeInteger(pipeline.holdCalls) && pipeline.holdCalls > 0 ? pipeline.holdCalls : 0;
+          if (pos(need) && hold && !resumeFrom && need + reserve + hold > remaining) {
+            const next = await store.decide(fence, { expectedVersion: state.stateVersion, action: 'PAUSE', reason: 'BUDGET_RESERVE' });
+            await releaseIfSettled(next);
+            return result(next, 'PAUSED', { reason: 'BUDGET_RESERVE', required: need + reserve + hold, remaining });
+          }
         }
         // Circle may construct a bounded task from already committed evidence.
         // Classic execution and G1 retain the original task by default.

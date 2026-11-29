@@ -193,7 +193,7 @@ test('3b. no independent model: the check is UNPROVEN, COMPLETE gives only PARTI
 
 test('4. budget limit: stop before a send when the budget does not cover the next cycle plus the analyst', async () => {
   const x = await harness({ analyst: [cont(refOf(1))] }).init();
-  const r = await x.runner.start({ task: 'Solve it', maxCalls: 3 });
+  const r = await x.runner.start({ task: 'Solve it', maxCalls: 4 }); // S3 №17: 4 = цикл + аналитик + резерв 2
   assert.equal(r.state.phase, 'PAUSED');
   assert.equal(x.transport.length, 2, 'work + analyst only, the third request was never sent');
   assert.equal(r.state.budget.usedCalls, 2);

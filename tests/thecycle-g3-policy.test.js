@@ -108,9 +108,9 @@ test('budget must cover a work cycle plus the analyst', async () => {
   const none = await fixture();
   const tight = await none.runner.start({ task: 'Solve it', maxCalls: 1 });
   assert.equal(none.prompts.length, 0); assert.equal(tight.state.phase, 'PAUSED'); assert.equal(tight.state.lastDecision.reason, 'BUDGET_INSUFFICIENT_FOR_CYCLE');
-  // 3 calls: work + analyst CONTINUE, then 1 left: the next work cycle cannot be followed by the analyst
+  // 4 calls (S3 №17: старт требует цикл + аналитик + резерв 2 = 4): work + analyst CONTINUE, then 2 left: the next work cycle cannot be followed by the analyst and the reserve
   const x = await fixture({ analystAnswers: [json({ action: 'CONTINUE', reason: 'more', refs: [] })] });
-  const r = await x.runner.start({ task: 'Solve it', maxCalls: 3 });
+  const r = await x.runner.start({ task: 'Solve it', maxCalls: 4 });
   // F3: резерв на проверку и завершение держится и без знаний, поэтому остановка идёт раньше — по BUDGET_RESERVE.
   assert.equal(x.prompts.length, 2); assert.equal(r.state.phase, 'PAUSED'); assert.equal(r.state.lastDecision.reason, 'BUDGET_RESERVE');
 });
@@ -207,8 +207,9 @@ test('P4: завершение на основании отклонённой д
 
 test('P4: Resume пересчитывает дельту без потери: прежняя уходит в knowledgeHistory, принятое знание то же', async () => {
   const x = await fixture({ analystAnswers: [json({ action: 'CONTINUE', reason: 'ещё', refs: [REF], knowledge: delta1 }), json({ action: 'WAIT_OWNER', reason: 'стоп', refs: [], question: 'q' })] });
-  const r = await x.runner.start({ task: 'Solve it', maxCalls: 2 });
-  assert.equal(r.state.lastDecision.reason, 'BUDGET_EXHAUSTED');
+  // S3 №17: старт с лимитом 2 не проходит (цикл + аналитик + резерв), поэтому лимит 4; CONTINUE на остатке 2 останавливается по резерву.
+  const r = await x.runner.start({ task: 'Solve it', maxCalls: 4 });
+  assert.equal(r.state.lastDecision.reason, 'BUDGET_RESERVE');
   const before = (await x.store.getPacket(r.researchId, 2)).knowledge;
   assert.ok(before);
   const again = await x.runner.resume(r.researchId, { maxCalls: 6 });

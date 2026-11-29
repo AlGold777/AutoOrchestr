@@ -2,7 +2,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { closePartial, fixture, json, isVerifier } = require('./thecycle-g3-fixture.js');
-const { parseVerification, COVERS_TASK } = require('../disput/thecycle/circle-policy.js');
+const policyApi = require('../disput/thecycle/circle-policy.js');
+const { parseVerification, COVERS_TASK } = policyApi;
 const REF = 'cycle=1 step=1 model=GPT';
 const proc = [{ id: 'p1', check: 'пересчитать' }, { id: 'p2', check: 'найти контрпример' }];
 const verify = json({ action: 'VERIFY', reason: 'SECRET-ANALYST-REASON', refs: [REF], claim: 'x=1', procedure: proc });
@@ -105,9 +106,12 @@ test('COMPLETE after a work cycle that followed the verification is only PARTIAL
 });
 
 test('budget must cover the check plus the analyst after it, before anything is sent', async () => {
-  // 1 model: work 1 + analyst 1 = 2 used, 1 left: not enough for check + analyst
-  const x = await fixture({ models: ['GPT'], analystAnswers: [verify], verifierAnswers: [verdict('VERIFIED')] });
-  const r = await x.runner.start({ task: 'Solve it', maxCalls: 3 });
+  // S3 №17: старт с остатком меньше цикла + аналитика + резерва не проходит, поэтому остаток 1 после аналитика арифметикой не получить;
+  // защиту проверяем, занижая остаток в состоянии, которое видит политика при решении аналитика: work 1 + analyst 1 = 2 used, 1 left.
+  const wrapped = { ...policyApi, createPolicy: (o) => { const p = policyApi.createPolicy(o);
+    return (a) => p(a.state.lastCommittedPacket === 2 ? { ...a, state: { ...a.state, budget: { ...a.state.budget, usedCalls: a.state.budget.maxCalls - 1 } } } : a); } };
+  const x = await fixture({ models: ['GPT'], policyOverride: wrapped, analystAnswers: [verify], verifierAnswers: [verdict('VERIFIED')] });
+  const r = await x.runner.start({ task: 'Solve it', maxCalls: 12 });
   assert.equal(r.state.phase, 'PAUSED'); assert.equal(r.state.lastDecision.reason, 'BUDGET_INSUFFICIENT_FOR_VERIFY');
   assert.equal(x.sent.length, 2);
 });

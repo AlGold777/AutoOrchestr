@@ -567,7 +567,7 @@
       if (decision.reason === 'OWNER_STOP') return true;
       if (decision.reason === 'BUDGET_EXHAUSTED') return remaining > 0;
       if (decision.reason === 'BUDGET_INSUFFICIENT_FOR_VERIFY') return remaining >= 2;
-      return decision.reason === 'STRATEGY_REJECTED' &&
+      return (decision.reason === 'STRATEGY_REJECTED' || decision.reason === 'BUDGET_RESERVE') &&
         (state.budgetHistory || []).some((change) => change.stateVersion > decision.stateVersion);
     }
 

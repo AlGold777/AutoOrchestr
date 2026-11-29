@@ -265,12 +265,32 @@ const knowledgeSig=s=>JSON.stringify([Object.values(s.claims).map(c=>c.id+'|'+c.
  Object.values(s.obligations).map(o=>o.id+'|'+o.status).sort(), // F4: id оснований в подпись не входят
  Object.values(s.contradictions||{}).map(c=>c.id+'|'+c.status).sort(),s.taskVersion]);
 const schemaKey=schema=>{const c=copy(schema);if(isObj(c.run))delete c.run.policy;return JSON.stringify(c);};
+// S3 (№17): стоимость следующего рабочего цикла в вызовах — одна функция для CONTINUE, смены стратегии и строки динамики.
+// Максимум из оценки схемы текущей рабочей ссылки и наибольшего usedCalls записанных рабочих пакетов с этой ссылкой; нет величин — 1.
+async function workCost({store,state,role,loadPipeline=null,estimateCalls=null,workRef=null}){
+ let ref=null;
+ for(let n=state.lastCommittedPacket;n>=1&&store;n--){const p=await store.getPacket(state.researchId,n);if(p&&role(p.pipelineRef)==='work'){ref=p.pipelineRef;break;}}
+ ref=ref||workRef;
+ if(!ref)return 1;
+ let est=0,used=0;
+ if(typeof estimateCalls==='function'){
+  try{
+   let schema=null;
+   if(/:schema:c\d+$/.test(ref)){const c=cycleOfRef(ref);schema=c&&store?(await store.getPacket(state.researchId,c))?.decision?.detail?.schema:null;}
+   else if(typeof loadPipeline==='function')schema=(await loadPipeline(ref))?.schema;
+   if(schema)est=Number(estimateCalls(schema))||0;
+  }catch(_){}
+ }
+ for(let n=1;n<=state.lastCommittedPacket&&store;n++){const p=await store.getPacket(state.researchId,n);if(p&&p.pipelineRef===ref&&Number.isSafeInteger(p.usedCalls))used=Math.max(used,p.usedCalls);}
+ return Math.max(est,used,0)||1;
+}
 // extra = {cycleId,delta} — дельта текущего, ещё не записанного решения. Возвращает null, если знания недоступны.
-async function dynamics({store,state,role,extra=null,stagnationLimit=STAGNATION_LIMIT,maxStrategyChanges=5,reserveCalls=0}){
+async function dynamics({store,state,role,extra=null,stagnationLimit=STAGNATION_LIMIT,maxStrategyChanges=5,reserveCalls=0,loadPipeline=null,estimateCalls=null}){
  const K=root.TheCycleKnowledge||(typeof require==='function'?require('./knowledge.js'):null);
  if(!K||!store||state.lastCommittedPacket==null)return null;
  const upTo=state.lastCommittedPacket,packets=[];
  for(let n=1;n<=upTo;n++)packets.push(await store.getPacket(state.researchId,n));
+ const nextWorkCost=await workCost({store,state,role,loadPipeline,estimateCalls});
  const sigCache=new Map();
  const sigAt=n=>{ // знания по пакетам 1..n; для текущего цикла с дельтой extra вместо записанной
   const key=n+(extra&&n>=extra.cycleId?'x':'');
@@ -307,20 +327,21 @@ async function dynamics({store,state,role,extra=null,stagnationLimit=STAGNATION_
  try{known=K.fold(prior0.concat(extra?[{cycleId:extra.cycleId,knowledge:{knowledgeFormat:K.FORMAT,...extra.delta}}]:[]),state.taskVersions);}catch(_){try{known=K.fold(prior0,state.taskVersions);}catch(__){}}
  const open=known?K.openObligations(known).map(o=>o.id):[];
  const best=known?Object.values(known.claims).filter(c=>c.status==='SUPPORTED'||c.status==='CANDIDATE').map(c=>c.id+' ['+c.status+']'):[];
- return {used:!!known&&(Object.keys(known.claims).length+Object.keys(known.obligations).length>0),streak,analystCycles:prior.length,strategies,history,open,best,sigAt,schemaKey,stagnationLimit,maxStrategyChanges,reserveCalls,
+ return {used:!!known&&(Object.keys(known.claims).length+Object.keys(known.obligations).length>0),streak,analystCycles:prior.length,strategies,history,open,best,sigAt,schemaKey,stagnationLimit,maxStrategyChanges,reserveCalls,workCost:nextWorkCost,
   remaining:state.budget.maxCalls-state.budget.usedCalls,
   text(){
    const lines=['ДИНАМИКА ИССЛЕДОВАНИЯ (счётчики кода; изменение знаний — наблюдаемый сигнал, не доказательство пользы):',
     '- циклов аналитика: '+prior.length+'; подряд продолжений той же стратегии без изменений знаний: '+streak+' (предел '+stagnationLimit+': дальше CONTINUE будет остановлен)',
     '- смен стратегии: '+strategies.length+' из '+maxStrategyChanges,
-    '- осталось вызовов: '+this.remaining+'; резерв на проверку и завершение: '+reserveCalls];
+    '- осталось вызовов: '+this.remaining+'; резерв на проверку и завершение: '+reserveCalls,
+    '- следующий рабочий цикл: '+nextWorkCost+' вызовов и 1 аналитику; CONTINUE будет остановлен, если осталось меньше '+nextWorkCost+'+1+'+reserveCalls+' (резерв)'];
    for(const h of history)lines.push('- стратегия '+(h.from===1?'исходная':'с цикла '+h.from)+', циклы '+h.from+'–'+h.to+': '+(h.expected?'ожидалось «'+String(h.expected).slice(0,300)+'»; ':'')+'знания '+(h.changed?'менялись':'не менялись'));
    if(open.length)lines.push('- открытые обязательства: '+open.join(', '));
    return lines.join('\n');
   }};
 }
 // registry: [{ref,role:'work'|'analyst'}]; options for CHANGE_STRATEGY / VERIFY. Returns the controller policy.
-function createPolicy({registry,models=null,validateSchema=null,estimateCalls=null,validateSummarySchema=null,maxStrategyChanges=5,maxPromptChars=null,stagnationLimit=STAGNATION_LIMIT,reserveCalls=0}={}){
+function createPolicy({registry,models=null,validateSchema=null,estimateCalls=null,validateSummarySchema=null,maxStrategyChanges=5,maxPromptChars=null,stagnationLimit=STAGNATION_LIMIT,reserveCalls=0,loadPipeline=null}={}){
  if(!Array.isArray(registry))throw Error('CIRCLE_POLICY_REGISTRY');
  const role=ref=>roleOf(registry,ref);
  const refOf=r=>registry.find(e=>e.role===r)?.ref;
@@ -396,7 +417,7 @@ function createPolicy({registry,models=null,validateSchema=null,estimateCalls=nu
   const detail={action:d.action,refs:d.refs,reason:d.reason};
   if(isObj(d.knowledge))detail.knowledge=copy(d.knowledge); // P3: дельта знаний; проверяет и пишет в пакет store.decide
   if(d.expected)detail.expected=d.expected;
-  const dyn=await dynamics({store,state,role,extra:{cycleId:state.lastCommittedPacket,delta:isObj(d.knowledge)?d.knowledge:{}},stagnationLimit,maxStrategyChanges,reserveCalls});
+  const dyn=await dynamics({store,state,role,extra:{cycleId:state.lastCommittedPacket,delta:isObj(d.knowledge)?d.knowledge:{}},stagnationLimit,maxStrategyChanges,reserveCalls,loadPipeline,estimateCalls});
   const stop=(reason)=>({action:'PAUSE',reason,detail:{...detail,errors:[...(dyn&&dyn.best.length?['лучшие кандидаты: '+dyn.best.slice(0,20).join(', ').slice(0,380)]:[]),...(dyn&&dyn.open.length?['открытые обязательства: '+dyn.open.slice(0,30).join(', ').slice(0,370)]:[])]}});
   if(d.action==='CONTINUE'){
    if(exhausted)return {action:'PAUSE',reason:'BUDGET_EXHAUSTED',detail};
@@ -404,7 +425,8 @@ function createPolicy({registry,models=null,validateSchema=null,estimateCalls=nu
    if(dyn){ // F3: не зависит от наличия записей в реестре
     const cur=dyn.sigAt(state.lastCommittedPacket),before=dyn.sigAt(state.lastCommittedPacket-1);
     if(cur!==null&&cur===before&&dyn.streak+1>=stagnationLimit)return stop('STAGNATION');
-    if(remaining<reserveCalls+2)return stop('BUDGET_RESERVE');
+    // №17: остаток должен покрыть рабочий цикл, 1 вызов аналитика и резерв.
+    if(remaining<dyn.workCost+1+reserveCalls)return stop('BUDGET_RESERVE');
    }
    return {action:'CONTINUE',reason:'ANALYST_CONTINUE',pipelineRef:await currentWorkRef(),detail};}
   if(d.action==='COMPLETE'){
@@ -505,7 +527,7 @@ function createPolicy({registry,models=null,validateSchema=null,estimateCalls=nu
  };
 }
 
-const api=Object.freeze({strategyRulesText,ANALYST_PROMPT,VERIFIER_PROMPT,ACTIONS,COVERS_TASK,EVIDENCE_STANDARD,dynamics,buildAnalystTask,buildAnalystSchema,buildVerifierSchema,buildVerifierTask,verificationText,parseVerification,roleOf,cycleOfRef,summaryFromAnswers,budgetText,parseDecision,createPolicy});
+const api=Object.freeze({workCost,strategyRulesText,ANALYST_PROMPT,VERIFIER_PROMPT,ACTIONS,COVERS_TASK,EVIDENCE_STANDARD,dynamics,buildAnalystTask,buildAnalystSchema,buildVerifierSchema,buildVerifierTask,verificationText,parseVerification,roleOf,cycleOfRef,summaryFromAnswers,budgetText,parseDecision,createPolicy});
 root.TheCycleCirclePolicy=api;
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 })(typeof window!=='undefined'?window:globalThis);
