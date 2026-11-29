@@ -232,7 +232,19 @@
     return { text: lines.join('\n'), manifest: { shown, omitted, truncated, taskVersion: s.taskVersion } };
   }
 
-  const api = Object.freeze({ FORMAT, KnowledgeError, applyDelta, applyTaskVersion, fold, emptyState, openObligations, partialBases, load, projection });
+  // Id записи из сообщения отказа: все формы, которые порождают fail(...) выше («id: текст», «claim c1», «basis b1», «закрытие o1»,
+  // «obligation o1 …», «derivedFrom x», «dependsOn c1@2», «claimRefs c1», «снятие o1 …», «нет нового основания c1», голый id у OWNER_ONLY).
+  function refusalId(code, message) {
+    const m = String(message || '').slice(0, 160).replace(/^KNOWLEDGE_[A-Z_]+:\s*/, '');
+    const lead = /^([\w.-]{1,60}):/.exec(m);
+    if (lead) return lead[1];
+    const form = /^(?:повтор\s+)?(?:basisRefs claim|нет нового основания|смена статуса|derivedFrom|dependsOn|claimRefs|contradiction|obligation|basis|claim|закрытие|снятие|противоречие)\s+([\w.-]{1,60})/.exec(m);
+    if (form) return form[1];
+    if (code === 'KNOWLEDGE_OWNER_ONLY') { const bare = /^([\w.-]{1,60})$/.exec(m); if (bare) return bare[1]; }
+    return null;
+  }
+
+  const api = Object.freeze({ FORMAT, KnowledgeError, refusalId, applyDelta, applyTaskVersion, fold, emptyState, openObligations, partialBases, load, projection });
   root.TheCycleKnowledge = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

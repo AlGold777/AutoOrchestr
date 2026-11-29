@@ -196,8 +196,9 @@ function createCircleRunner({bridge,storage=root.chrome?.storage?.local,
       if(!rej)return '';
       const message=String(rej.message||'');
       if(minimal){
-       const id=/^(?:KNOWLEDGE_[A-Z_]+:\s*)?([\w.-]{1,60}):/.exec(message.slice(0,120));
-       return '\n\n[CIRCLE: дельта знаний отклонена в цикле '+n+' — не повторяй её без нового основания] [сокращено: 1]\n'+String(rej.code).slice(0,60)+(id?': '+id[1]:'')+'\n[END OF KNOWLEDGE REFUSAL]';
+       const K=root.TheCycleKnowledge||(typeof require==='function'?require('./knowledge.js'):null);
+       const id=K?.refusalId?K.refusalId(rej.code,message):null;
+       return '\n\n[CIRCLE: дельта знаний отклонена в цикле '+n+' — не повторяй её без нового основания] [сокращено: 1]\n'+String(rej.code).slice(0,60)+(id?': '+id:'')+'\n[END OF KNOWLEDGE REFUSAL]';
       }
       return '\n\n[CIRCLE: дельта знаний отклонена в цикле '+n+' — не повторяй её без нового основания]\n'+String(rej.code).slice(0,60)+': '+(message.length>300?message.slice(0,300)+' […обрезано]':message)+'\n[END OF KNOWLEDGE REFUSAL]';
      }
