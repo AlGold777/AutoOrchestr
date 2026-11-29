@@ -315,6 +315,16 @@ function parseVerification(text,{procedure,independence}={}){
 }
 
 const modelsOfRefs=refs=>[...new Set((refs||[]).map(r=>REF.exec(r)?.[3]).filter(Boolean))];
+// Автор по первичному источнику: ссылка на шаг-перенос (input:'previous') — автор не его модель, а модели предыдущих шагов схемы; иначе — модель ссылки.
+function authorsOfRefs(refs,schema){
+ // Номер шага в ссылке — порядковый номер ответа в цикле: плоский список включённых моделей по шагам схемы.
+ const out=new Set(),flat=[];
+ for(const [i,st] of (Array.isArray(schema?.steps)?schema.steps:[]).entries())for(const x of st.models||[])if(x&&x.enabled!==false&&x.name)flat.push({i,name:x.name,transfer:st.input==='previous'&&i>0});
+ for(const r of refs||[]){const m=REF.exec(r);if(!m)continue;const e=flat[Number(m[2])-1];
+  if(e&&e.name===m[3]&&e.transfer){for(const q of flat)if(q.i<e.i)out.add(q.name);}
+  else out.add(m[3]);}
+ return out;
+}
 const modelsOfSchema=schema=>(schema?.steps||[]).filter(s=>s?.kind==='round').flatMap(s=>(s.models||[]).filter(m=>m&&m.enabled!==false).map(m=>m.name));
 const fmtError=e=>cut(typeof e==='string'?e:(e?.path?e.path+': ':'')+(e?.message||JSON.stringify(e)),400);
 const SCHEMA_MAX=65536;
@@ -460,7 +470,7 @@ function createPolicy({registry,models=null,validateSchema=null,estimateCalls=nu
    const analystModel=answeredModels(analystReport)[0]||null;
    // Автор утверждения — модели из refs решения аналитика; ответившие в исследовании ранее, но не авторы, проверять могут (изоляцию держит свежий запрос без чужих ответов).
    const {texts:foreign}=await priorAnswers({store,state,role,before:state.lastCommittedPacket});
-   const others=new Set(modelsOfRefs(d.refs));
+   const others=authorsOfRefs(d.refs,state.config?.schema);
    let independence;
    if(seen.length!==1||seen[0]!==d.verifier)observedNote.push('ответил не назначенный проверяющий: '+seen.join(',')+' вместо '+d.verifier);
    else if(seen[0]===analystModel)observedNote.push('проверяющий — та же модель, что аналитик: '+seen[0]);
@@ -648,7 +658,7 @@ function createPolicy({registry,models=null,validateSchema=null,estimateCalls=nu
    // Independent verifier: a selected model that is neither an author of the refs, nor the analyst, nor an answerer of any work or analyst cycle.
    // Идентичность одна везде: имя модели (ключ исхода — id участника). То же множество исключает наблюдение в ветке проверки (S3, №1).
    const analystModels=answeredModels(report);
-   const authors=new Set(modelsOfRefs(d.refs));
+   const authors=authorsOfRefs(d.refs,state.config?.schema);
    // Предпочтение — модель, не отвечавшая в исследовании; иначе любая не автор утверждения и не аналитик.
    const prior=(await priorAnswers({store,state,role,before:state.lastCommittedPacket})).models;
    const verifier=models.find(m=>!authors.has(m)&&!analystModels.includes(m)&&!prior.has(m))||models.find(m=>!authors.has(m)&&!analystModels.includes(m))||models.find(m=>!authors.has(m))||models.find(m=>!analystModels.includes(m))||models[0];

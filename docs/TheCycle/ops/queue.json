@@ -34,13 +34,33 @@
    "pipeline": "P7 Gemini-DS",
    "taskFile": "docs/TheCycle/runs/P7-live_2026-11-28/schema/task1.txt",
    "maxCalls": 25,
-   "status": "running"
+   "status": "done"
   },
   {
    "id": "p7-r6",
    "pipeline": "P7 Gemini-DS",
    "taskFile": "docs/TheCycle/runs/P7-live_2026-11-28/schema/task2.txt",
    "maxCalls": 25,
+   "status": "done"
+  },
+  {
+   "id": "p7-r7",
+   "pipeline": "P7 Gemini-DS",
+   "taskFile": "docs/TheCycle/runs/P7-live_2026-11-28/schema/task1.txt",
+   "maxCalls": 25,
+   "verifiers": [
+    "gpt"
+   ],
+   "status": "queued"
+  },
+  {
+   "id": "p7-r8",
+   "pipeline": "P7 Gemini-DS",
+   "taskFile": "docs/TheCycle/runs/P7-live_2026-11-28/schema/task2.txt",
+   "maxCalls": 25,
+   "verifiers": [
+    "gpt"
+   ],
    "status": "queued"
   }
  ]

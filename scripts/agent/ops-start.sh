@@ -21,8 +21,9 @@ s.value=o.value;s.dispatchEvent(new Event('change',{bubbles:true}));
 const ta=document.querySelector('#modTa');ta.value=%s;['input','change'].forEach(n=>ta.dispatchEvent(new Event(n,{bubbles:true})));
 const b=document.querySelector('#circle-call-budget');b.value='%d';['input','change'].forEach(n=>b.dispatchEvent(new Event(n,{bubbles:true})));
 const np=document.querySelector('#new-pages-checkbox');if(np&&!np.checked)np.click();
+%s.forEach(id=>{const b=document.querySelector('#llm-'+id);if(b&&!b.classList.contains('active'))b.click();});
 const r=document.querySelector('#debate-run-toggle-btn');if(/Остановить/.test(r.title))return 'ALREADY_RUNNING';
-r.click();return 'STARTED'})()"""%(json.dumps(it['pipeline'],ensure_ascii=False),json.dumps(task,ensure_ascii=False),it['maxCalls'])
+r.click();return 'STARTED'})()"""%(json.dumps(it['pipeline'],ensure_ascii=False),json.dumps(task,ensure_ascii=False),it['maxCalls'],json.dumps(it.get('verifiers',[])))
 open(t+'/go.js','w',encoding='utf-8').write(js)
 PY
 scripts/agent/tab-js.sh pipeline_panel "$T/go.js" > "$T/out" 2>&1

@@ -61,6 +61,15 @@ test('P7: проверяющий отвечал в работе, но не ав�
   assert.notEqual(rec.independence, 'UNPROVEN'); assert.equal(rec.verifierModel, 'DeepSeek');
 });
 
+test('P7 Б: ссылка на шаг-перенос — автор по первичному источнику, а не модель-носитель', async () => {
+  const wk = { schemaVersion: 1, origin: 'user', run: { policy: 'manual' }, steps: [{ ref: 'r1', kind: 'round', models: [{ name: 'GPT' }] }, { ref: 'r2', kind: 'round', input: 'previous', models: [{ name: 'DeepSeek' }] }] };
+  const v = json({ action: 'VERIFY', reason: 'r', refs: ['cycle=1 step=2 model=DeepSeek'], claim: 'x=1', procedure: proc, knowledge: kn('x=1') });
+  const x = await fixture({ models: ['GPT', 'DeepSeek'], workSchema: wk, analystAnswers: [v, completeK()], verifierAnswers: [verdict()] });
+  const r = await x.runner.start({ task: 'Solve it', maxCalls: 12 });
+  const rec = await rec3(x, r);
+  assert.equal(rec.verifierModel, 'DeepSeek'); assert.notEqual(rec.independence, 'UNPROVEN');
+});
+
 test('№1: запись VERIFIED вместе с UNPROVEN невозможна; DIFFERENT_MODEL VERIFIED не понижает', () => {
   const opt = { procedure: [...proc, { ...COVERS_TASK }] };
   const text = verdict();
