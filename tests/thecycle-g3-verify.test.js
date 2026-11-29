@@ -39,19 +39,18 @@ test('verifier is a third model: not in refs, not the analyst, not a work answer
   assert.equal(r.state.budget.usedCalls, 2 + 1 + 1 + 1);
 });
 
-test('no third model: the check runs by a non-analyst, UNPROVEN, never VERIFIED_SOLUTION', async () => {
+test('P7: no third model, but the verifier is not the author of the claim: the check is independent', async () => {
   const x = await fixture({ models: TWO, analystAnswers: [verify, complete], verifierAnswers: [verdict('VERIFIED')] });
-  const r = await closePartial(x.runner, await x.runner.start({ task: 'Solve it', maxCalls: 12 }));
-  assert.equal(x.sent.filter((s) => isVerifier(s.text))[0].model, 'Claude'); // analyst is GPT
+  const r = await x.runner.start({ task: 'Solve it', maxCalls: 12 });
+  assert.equal(x.sent.filter((s) => isVerifier(s.text))[0].model, 'Claude'); // analyst and author are GPT
   const rec = (await x.store.getPacket(r.researchId, 3)).decision.detail.verificationRecord;
-  assert.equal(rec.independence, 'UNPROVEN'); assert.equal(rec.verdict, 'INSUFFICIENT');
-  assert.equal(r.state.finalStatus, 'PARTIAL');
+  assert.equal(rec.independence, 'FRESH_TAB_OTHER_MODEL'); assert.equal(rec.verdict, 'VERIFIED');
 });
 
 test('verifier prompt larger than 0.8 of maxPromptChars pauses before sending', async () => {
   const big = json({ action: 'VERIFY', reason: 'r', refs: [REF], claim: 'x'.repeat(2000), procedure: Array.from({ length: 10 }, (_, i) => ({ id: 'p' + i, check: 'y'.repeat(600) })) });
   const x = await fixture({ models: TWO, analystAnswers: [big], verifierAnswers: [verdict('VERIFIED')] });
-  const r = await x.runner.start({ task: 'Solve it', maxCalls: 12, maxPromptChars: 9000 });
+  const r = await x.runner.start({ task: 'Solve it', maxCalls: 12, maxPromptChars: 9600 });
   assert.equal(r.state.phase, 'PAUSED'); assert.equal(r.state.lastDecision.reason, 'VERIFY_PROMPT_TOO_LARGE');
   assert.equal(x.sent.filter((s) => isVerifier(s.text)).length, 0);
 });

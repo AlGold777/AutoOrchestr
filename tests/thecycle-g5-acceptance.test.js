@@ -182,12 +182,11 @@ test('3a. verified final: VERIFY -> another model VERIFIED, all PASS -> COMPLETE
   await invariants(x, [r.researchId]);
 });
 
-test('3b. no independent model: the check is UNPROVEN, COMPLETE gives only PARTIAL', async () => {
+test('3b. P7: verifier is not the author of the claim: the check is independent (not UNPROVEN)', async () => {
   const verify = json({ action: 'VERIFY', reason: 'r', refs: [refOf(1)], claim: 'x=1', procedure: proc });
   const x = await harness({ models: ['GPT', 'Claude'], analyst: [verify, complete(refOf(1))], verifier: [verdict('VERIFIED')] }).init();
-  const r = await closePartial(x.runner, await x.runner.start({ task: 'Solve it', maxCalls: 12 }));
-  assert.equal(r.state.phase, 'COMPLETED'); assert.equal(r.state.finalStatus, 'PARTIAL');
-  assert.equal((await x.store.getPacket(r.researchId, 3)).decision.detail.verificationRecord.independence, 'UNPROVEN');
+  const r = await x.runner.start({ task: 'Solve it', maxCalls: 12 });
+  assert.equal((await x.store.getPacket(r.researchId, 3)).decision.detail.verificationRecord.independence, 'FRESH_TAB_OTHER_MODEL');
   await invariants(x, [r.researchId]);
 });
 

@@ -45,12 +45,20 @@ test('№1: проверяющий — аналитик (одна модель) 
   assert.ok(rec.downgrades.some((n) => /та же модель, что аналитик/.test(n)), JSON.stringify(rec.downgrades));
 });
 
-test('№1: проверяющий — автор рабочего ответа — UNPROVEN', async () => {
+test('№1: проверяющий — автор утверждения — UNPROVEN', async () => {
   const x = await fixture({ models: ['GPT', 'DeepSeek'], workSchema: work2, analystAnswers: [verifyDS, json({ action: 'COMPLETE', reason: 'ok', refs: [REF] })], verifierAnswers: [verdict()] });
   const r = await closePartial(x.runner, await x.runner.start({ task: 'Solve it', maxCalls: 12 }));
   const rec = await rec3(x, r);
   assert.equal(rec.independence, 'UNPROVEN'); assert.equal(rec.verdict, 'INSUFFICIENT');
-  assert.ok(rec.downgrades.some((n) => /уже отвечал/.test(n)), JSON.stringify(rec.downgrades));
+  assert.ok(rec.downgrades.some((n) => /уже отвечал|та же модель/.test(n)), JSON.stringify(rec.downgrades));
+});
+
+test('P7: проверяющий отвечал в работе, но не автор утверждения — не понижается', async () => {
+  const verifyGPT = json({ action: 'VERIFY', reason: 'r', refs: [REF], claim: 'x=1', procedure: proc, knowledge: kn('x=1') });
+  const x = await fixture({ models: ['GPT', 'DeepSeek'], workSchema: work2, analystAnswers: [verifyGPT, completeK()], verifierAnswers: [verdict()] });
+  const r = await x.runner.start({ task: 'Solve it', maxCalls: 12 });
+  const rec = await rec3(x, r);
+  assert.notEqual(rec.independence, 'UNPROVEN'); assert.equal(rec.verifierModel, 'DeepSeek');
 });
 
 test('№1: запись VERIFIED вместе с UNPROVEN невозможна; DIFFERENT_MODEL VERIFIED не понижает', () => {
