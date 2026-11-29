@@ -9149,7 +9149,7 @@ document.addEventListener('click', (event) => {
                 if (mode === 'resume' && (ownerField?.value.trim() || ownerNewTask?.checked)) options.ownerInput = { text: ownerField?.value || '', newTask: Boolean(ownerNewTask?.checked) };
                 const result = mode === 'resume' ? await runner.resume(id, options) : await runner.resolveUnknown(id, mode === 'close' ? 'close' : 'abandon', options);
                 showCircleResult(result);
-                if (options.ownerInput) { if (ownerField) ownerField.value = ''; if (ownerNewTask) ownerNewTask.checked = false; }
+                if (options.ownerInput && result.outcomes?.some((o) => o.outcome === 'RESUMED')) { if (ownerField) ownerField.value = ''; if (ownerNewTask) ownerNewTask.checked = false; }
                 await refreshCircleResearches(runner, id).catch(() => {});
                 if (result.closeCopy?.verified === false) {
                     showNotification('Circle: исследование закрыто, но резервная копия не создана. Создайте её в настройках копий.', 'warn');

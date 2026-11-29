@@ -32,6 +32,8 @@ describe('Circle continue after reload: buttons', () => {
     expect(results.match(/runner\.latest\(\)/g)).toHaveLength(1);
     expect(results).toContain("if (mode === 'resume' && limit) options.maxCalls = limit;");
     expect(results).toContain('options.ownerInput = { text: ownerField?.value');
+    // Поля ввода очищаются только при исходе RESUMED: при BUSY или неснятой копии ввод остаётся.
+    expect(results).toContain("if (options.ownerInput && result.outcomes?.some((o) => o.outcome === 'RESUMED'))");
     expect(results).toContain('if (wasHidden && !circleControls.hidden) void loadCircleResearches();');
   });
   test('the list shows the creation time in local time', () => {

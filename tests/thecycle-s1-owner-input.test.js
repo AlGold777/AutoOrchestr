@@ -177,3 +177,39 @@ test('ownerBlockText: последняя запись целиком, ранни
   assert.ok(t.includes('ещё записей владельца: 2') && !t.includes('owner-2 ') && t.includes('я'.repeat(500)) && t.includes('"id":"owner-12"'));
   assert.equal(policyApi.ownerBlockText([], ''), '');
 });
+
+test('пауза с неснятой резервной копией: ввод не записан, исхода RESUMED нет', async () => {
+  const decides = []; let hold = false;
+  const storeWrap = (t) => ({ ...t,
+    load: async (id) => { const st = await t.load(id); return hold && st ? { ...st, backupRequiredCycleId: st.lastCommittedPacket } : st; },
+    decide: async (...a) => { decides.push(a[1]?.action); return t.decide(...a); } });
+  const x = await fixture({ models: ['GPT'], analystAnswers: [wait({ claimRef: 'k1@1' })], storeWrap });
+  const r = await x.runner.start({ task: 'Solve it', maxCalls: 20 });
+  const before = await x.store.load(r.researchId);
+  const n = decides.length; hold = true;
+  const res = await x.runner.resume(r.researchId, { ownerInput: { text: 'Да.' } });
+  hold = false;
+  assert.equal(res.outcomes.some((o) => o.outcome === 'RESUMED'), false);
+  assert.equal(decides.slice(n).includes('RESUME'), false);
+  const after = await x.store.load(r.researchId);
+  assert.deepEqual(after.ownerEvidence, before.ownerEvidence);
+  assert.deepEqual(after.taskVersions, before.taskVersions);
+  assert.equal(analystTexts(x).length, 1);
+});
+
+test('CHANGE_STRATEGY: длинный ввод владельца сокращает место под схему', async () => {
+  const mk = (len) => {
+    const schema = { schemaVersion: 1, origin: 'user', run: { policy: 'manual' }, steps: [{ ref: 'r1', kind: 'round', models: [{ name: 'GPT' }], input: 'none', task: 'y'.repeat(len) }] };
+    return json({ action: 'CHANGE_STRATEGY', reason: 'смена', refs: [REF], schema });
+  };
+  const run = async (ownerText) => {
+    const x = await fixture({ models: ['GPT'], analystAnswers: [wait({ claimRef: 'k1@1' }), mk(5000)] });
+    const r = await x.runner.start({ task: 'Solve it', maxCalls: 20, maxPromptChars: 16000 });
+    return x.runner.resume(r.researchId, { ownerInput: { text: ownerText } });
+  };
+  const small = await run('да');
+  assert.notEqual(small.state.lastDecision.detail?.errors?.[0], 'SCHEMA_TOO_LARGE_FOR_PROMPT');
+  const big = await run('в'.repeat(4000));
+  assert.equal(big.state.lastDecision.reason, 'STRATEGY_REJECTED');
+  assert.match(big.state.lastDecision.detail.errors.join(' '), /SCHEMA_TOO_LARGE_FOR_PROMPT/);
+});

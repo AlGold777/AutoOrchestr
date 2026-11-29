@@ -188,3 +188,8 @@
 - Привязка `claimRef` к утверждению вычисляется в `decide` по свёртке всех пакетов исследования.
 - Валидатор `normalizeOwnerInput` вынесен в `knowledge.js` как общая точка для runtime, controller и store.
 - Строка смены задачи показывается, если версия больше 1 и есть `needsReassessment` или смена была в последнем цикле.
+
+**Доработка S1 по проверке.**
+- Было: при `BUSY` или неснятой резервной копии `recover` не записывал ввод, а страница всё равно очищала поля; расчёт места под схему при `CHANGE_STRATEGY` не учитывал блок владельца.
+- Стало: `results.js` очищает поля только при исходе `RESUMED`. `ownerPartText` (`circle-policy.js`) строит блок владельца для запроса и для расчёта места под схему: длинный ввод даёт `STRATEGY_REJECTED` с `SCHEMA_TOO_LARGE_FOR_PROMPT` ещё на `CHANGE_STRATEGY`.
+- Тест: `tests/thecycle-s1-owner-input.test.js` (неснятая копия: записи и `RESUME` нет; схема и длинный ввод; на прежнем коде падает второй), `tests/circle-resume-buttons.test.js` (очистка только при `RESUMED`, статически).

@@ -251,13 +251,7 @@ function createCircleRunner({bridge,storage=root.chrome?.storage?.local,
         const K=root.TheCycleKnowledge||(typeof require==='function'?require('./knowledge.js'):null);
         const known=K?await K.load(store,state,state.lastCommittedPacket):null;
         // S1: блок владельца и пометка о смене задачи входят в постоянную часть запроса (не режутся, при нехватке места — CIRCLE_CONTEXT_LIMIT).
-        {
-         const tv=policyApi.curTaskVersion(state),last=(state.taskVersions||[]).slice(-1)[0];
-         const flagged=known?.needsReassessment?.length>0;
-         const change=last&&tv>1&&(flagged||last.atCycle>=state.nextCycle-1)?
-          'Задача изменена владельцем перед циклом '+last.atCycle+', версия '+tv+'; пересмотри помеченное (needsReassessment).':'';
-         parts.owner=policyApi.ownerBlockText(state.ownerEvidence,change);
-        }
+        parts.owner=policyApi.ownerPartText(state,known?.needsReassessment?.length>0);
         // Knowledge gets at most 40% of the room. A short room first cuts the knowledge-refusal block to its minimum (code, ids), a pause only if that does not fit either.
         const layout=async minimal=>{
          const refusal=formatRefusal+(await knowledgeRefusalBlock(state,minimal));

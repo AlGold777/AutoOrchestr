@@ -66,6 +66,13 @@ function ownerBlockText(ownerEvidence,taskChange){
  return parts.join('\n');
 }
 const curTaskVersion=state=>{const v=state?.taskVersions;return Array.isArray(v)&&v.length?v[v.length-1].taskVersion:1;};
+// Блок владельца и строка смены задачи для запроса аналитика; одна функция для запроса и для расчёта места под схему.
+function ownerPartText(state,flagged){
+ const tv=curTaskVersion(state),last=(state.taskVersions||[]).slice(-1)[0];
+ const change=last&&tv>1&&(flagged||last.atCycle>=state.nextCycle-1)?
+  'Задача изменена владельцем перед циклом '+last.atCycle+', версия '+tv+'; пересмотри помеченное (needsReassessment).':'';
+ return ownerBlockText(state.ownerEvidence,change);
+}
 const procedureText=procedure=>procedure.map(p=>p.id+': '+p.check).join('\n');
 function buildVerifierTask({task,claim,procedure}={}){return fill(VERIFIER_PROMPT,{task,claim,procedure:procedureText(procedure)});}
 // Plain text of a verification record for the analyst (it sees the verdict, the verifier does not see the research).
@@ -524,7 +531,7 @@ function createPolicy({registry,models=null,validateSchema=null,estimateCalls=nu
    if(size>SCHEMA_MAX)return reject(['схема больше '+SCHEMA_MAX+' знаков']);
    if(Number.isFinite(maxPromptChars)){
     // The analyst prompt carries the schema pretty-printed: it must fit with the template and room for the summary.
-    const room=Math.floor(0.8*maxPromptChars)-buildAnalystTask({task:'',summary:'',budget:'',schema:'',actions:ACTIONS}).length-2000;
+    const room=Math.floor(0.8*maxPromptChars)-buildAnalystTask({task:'',summary:'',budget:'',schema:'',actions:ACTIONS,owner:ownerPartText(state,true)}).length-2000;
     if(JSON.stringify(schema,null,1).length>room)return {action:'PAUSE',reason:'STRATEGY_REJECTED',detail:{...detail,errors:['SCHEMA_TOO_LARGE_FOR_PROMPT']}};
    }
    const checked=validateSchema(schema);
@@ -568,7 +575,7 @@ function createPolicy({registry,models=null,validateSchema=null,estimateCalls=nu
  };
 }
 
-const api=Object.freeze({ownerBlockText,curTaskVersion,workCost,strategyRulesText,ANALYST_PROMPT,VERIFIER_PROMPT,ACTIONS,COVERS_TASK,EVIDENCE_STANDARD,dynamics,buildAnalystTask,buildAnalystSchema,buildVerifierSchema,buildVerifierTask,verificationText,parseVerification,roleOf,cycleOfRef,summaryFromAnswers,budgetText,parseDecision,createPolicy});
+const api=Object.freeze({ownerPartText,ownerBlockText,curTaskVersion,workCost,strategyRulesText,ANALYST_PROMPT,VERIFIER_PROMPT,ACTIONS,COVERS_TASK,EVIDENCE_STANDARD,dynamics,buildAnalystTask,buildAnalystSchema,buildVerifierSchema,buildVerifierTask,verificationText,parseVerification,roleOf,cycleOfRef,summaryFromAnswers,budgetText,parseDecision,createPolicy});
 root.TheCycleCirclePolicy=api;
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 })(typeof window!=='undefined'?window:globalThis);
