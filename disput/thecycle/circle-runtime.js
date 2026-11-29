@@ -240,7 +240,7 @@ function createCircleRunner({bridge,storage=root.chrome?.storage?.local,
          if(p?.status!=='RECORDED_RESULT'||roleOfRef(p.pipelineRef)!=='work')continue;
          try{const c=await contextApi.readCycle(store,state.researchId,n);for(const a of c.answers)allowedRefs.push('cycle='+n+' step='+a.step+' model='+a.model);}catch(_){}
         }
-        const dyn=await policyApi.dynamics({store,state,role:ref=>roleOfRef(ref),reserveCalls:RESERVE_CALLS,loadPipeline,estimateCalls:probe.estimateCalls});
+        const dyn=await policyApi.dynamics({store,state,role:ref=>roleOfRef(ref),reserveCalls:RESERVE_CALLS,loadPipeline,estimateCalls:probe.estimateCalls,workRef:registry.find(e=>e.role==='work')?.ref});
         const analystModel=(analyst?.schema?.steps||[]).flatMap(st=>st?.models||[]).find(m=>m&&m.enabled!==false&&typeof m.name==='string'&&m.name.trim())?.name;
         const parts={analystModel,dynamics:dyn?dyn.text():'',task:state.task,budget:policyApi.budgetText(state.budget),schema:current,actions:policyApi.ACTIONS,verification,refs:allowedRefs.slice(-40),models,remaining:state.budget.maxCalls-state.budget.usedCalls,latestSummary:contextMode==='latest-summary'};
         let summary=policyApi.summaryFromAnswers(answers,packet.cycleId,contextMode,report.steps.length);

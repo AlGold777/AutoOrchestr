@@ -519,7 +519,7 @@
     // C03's decision hook: only from a settled run or a deliberate pause.
     const FINAL_STATUSES = ['PARTIAL', 'INCONCLUSIVE', 'BUDGET_EXHAUSTED', 'CANCELLED', 'ERROR', 'VERIFIED_SOLUTION'];
     // detail is a bounded record of why the policy chose the action: only these keys, only strings.
-    const DETAIL_KEYS = ['action', 'refs', 'reason', 'question', 'errors', 'schema', 'claim', 'procedure', 'verifier', 'independence', 'verificationRecord', 'expected', 'verifies', 'claimRef'];
+    const DETAIL_KEYS = ['action', 'refs', 'reason', 'question', 'errors', 'schema', 'claim', 'procedure', 'verifier', 'independence', 'verificationRecord', 'expected', 'verifies', 'claimRef', 'rollbackPoint', 'rollbackTo'];
     const VERDICTS = ['SUPPORTED', 'CONTRADICTED', 'INSUFFICIENT', 'VERIFIED'];
     const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
     const jsonSize = (v) => JSON.stringify(v).length;
@@ -557,6 +557,15 @@
       if (detail.schema !== undefined) {
         if (!isObj(detail.schema) || jsonSize(detail.schema) > DETAIL_JSON_MAX) throw fail('INVALID_DECISION_DETAIL');
         out.schema = copy(detail.schema);
+      }
+      // S6 (№11): номера циклов — целые от 1; rollbackPoint может быть null (рабочего цикла до смены не было).
+      if (detail.rollbackPoint !== undefined) {
+        if (detail.rollbackPoint !== null && !(Number.isSafeInteger(detail.rollbackPoint) && detail.rollbackPoint >= 1)) throw fail('INVALID_DECISION_DETAIL');
+        out.rollbackPoint = detail.rollbackPoint;
+      }
+      if (detail.rollbackTo !== undefined) {
+        if (!(Number.isSafeInteger(detail.rollbackTo) && detail.rollbackTo >= 1)) throw fail('INVALID_DECISION_DETAIL');
+        out.rollbackTo = detail.rollbackTo;
       }
       if (detail.verificationRecord !== undefined) out.verificationRecord = cleanVerificationRecord(detail.verificationRecord);
       return out;
