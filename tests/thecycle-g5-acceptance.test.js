@@ -63,7 +63,7 @@ function harness({ models = ['GPT'], workSchema = null, analyst = [], verifier =
         const answer = role === 'work'
           ? (workSchema === summarySchema && nth === 1 ? 'SUMMARY c' + ctx.cycle + ' ' + 's'.repeat(300) : 'Work ' + name + ' c' + ctx.cycle + ' ' + 'w'.repeat(200))
           : pick(role, ctx);
-        out[name] = { text: answer, status: 'SUCCESS', answered: true };
+        out[name] = { text: answer, status: 'SUCCESS', answered: true, newTab: true }; // как настоящий мост: каждый цикл — свой прогон, вкладка открыта заново
       }
       return { byModel: out };
     },

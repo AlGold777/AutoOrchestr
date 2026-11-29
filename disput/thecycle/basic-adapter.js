@@ -318,7 +318,14 @@
     return Object.freeze({ capabilities, validate, estimateCalls, execute, cancel, reconcile });
   }
 
-  const api = Object.freeze({ createBasicAdapter, AdapterError });
+  // S3 (№1): признак «ответ пришёл из новой вкладки» для ответа моста. openedBefore — модели, чья вкладка в прогоне уже была открыта
+  // до этого запроса, openedAfter — после него (newPagesModels того же прогона). Новая вкладка — модель появилась в множестве именно этим запросом.
+  function newTabByModel(models, openedBefore, openedAfter) {
+    const before = new Set(openedBefore || []), after = new Set(openedAfter || []);
+    return Object.fromEntries((models || []).map((model) => [model, after.has(model) && !before.has(model)]));
+  }
+
+  const api = Object.freeze({ createBasicAdapter, AdapterError, newTabByModel });
   root.TheCycleBasicAdapter = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

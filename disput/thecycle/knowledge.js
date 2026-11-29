@@ -45,7 +45,8 @@
     const pk = ctx?.packets?.get(b.ref.cycleId);
     const rec = pk?.decision?.detail?.verificationRecord;
     if (!rec || !VERIFY_REF.test(pk.pipelineRef || '') || !(GOOD_VERDICT[target] || []).includes(rec.verdict)) return false;
-    if (!rec.independence || rec.independence === 'UNPROVEN') return false;
+    // S3 (№1): засчитывается только наблюдаемая независимость (другая модель, новая вкладка или нет); любое иное значение — нет.
+    if (!['FRESH_TAB_OTHER_MODEL', 'DIFFERENT_MODEL'].includes(rec.independence)) return false;
     const m = /^(.+)@(\d+)$/.exec(rec.claimRef || '');
     if (!m || m[1] !== claim.id) return false;
     // Проверен должен быть именно новый текст: иначе смена statement после проверки обходит F2.

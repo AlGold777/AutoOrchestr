@@ -7789,6 +7789,8 @@ document.addEventListener('click', (event) => {
                 const { discipline } = composed;
                 const prompts = composed.prompts;
                 const runContext = activePipelineRunContext;
+                // S3 (№1): моделей, чья вкладка уже открыта в этом прогоне, до запроса (после запроса сверяем, кто добавился).
+                const openedBefore = [...(runContext.newPagesModels || [])];
                 const batch = await runModelBatch({
                     prompt: prompts[models[0]],
                     promptsByModel: prompts,
@@ -7815,6 +7817,10 @@ document.addEventListener('click', (event) => {
                     onDispatchPrompts
                 });
                 runContext.settledBatches = Number(runContext.settledBatches || 0) + 1;
+                // Признак новой вкладки берётся у контекста этого же прогона (по pipelineRunId): модель добавлена в newPagesModels именно этим запросом,
+                // то есть фон принял старт при действующем forceNewTabs. Иначе (контекст другого прогона, вкладка уже была) — false.
+                const sameRun = activePipelineRunContext?.pipelineRunId === runId;
+                const newTabs = window.TheCycleBasicAdapter?.newTabByModel?.(models, openedBefore, sameRun ? activePipelineRunContext.newPagesModels : []) || {};
                 // The request finished: a model without a trustworthy answer gives "no answer" (the engine drops it as Basic does).
                 // Only a transport result marked UNCERTAIN leaves the delivery unknown.
                 return { byModel: Object.fromEntries(models.map(model => {
@@ -7824,6 +7830,7 @@ document.addEventListener('click', (event) => {
                     return [model, {
                         text: trustworthy ? answer : '',
                         answered: trustworthy,
+                        newTab: newTabs[model] === true,
                         // The prompt as the transport dispatched it (token included): the reread of a missing answer looks for it.
                         sentPrompt: window.TransportPolicy?.resolvePromptForModel?.(batch?.sentPrompts, model, null) ?? null,
                         status: status.status || 'NO_RESPONSE',

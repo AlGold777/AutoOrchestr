@@ -17,10 +17,10 @@ const json = (o) => JSON.stringify(o);
 const isAnalyst = (t) => t.includes('Ты управляешь исследованием');
 const isVerifier = (t) => t.includes('Ты независимый проверяющий');
 
-async function fixture({ models = ['GPT'], analystAnswers = [], verifierAnswers = [], workSchema = null, policyOverride = null, noJournal = false, verifierJournalSuffix = '' } = {}) {
+async function fixture({ models = ['GPT'], analystAnswers = [], verifierAnswers = [], workSchema = null, policyOverride = null, noJournal = false, verifierJournalSuffix = '', oldTabs = [] } = {}) {
   const indexedDB = createFakeIndexedDB();
   const store = await createStateStore({ indexedDB });
-  const values = new Map(), sent = [], metadata = new Map(), begins = []; let seq = 0, backups = 0, work = 0;
+  const values = new Map(), sent = [], metadata = new Map(), begins = []; let seq = 0, backups = 0, work = 0; const opened = new Map();
   const storage = { async get(k) { return { [k]: values.get(k) }; }, async set(o) { for (const [k, v] of Object.entries(o)) values.set(k, clone(v)); } };
   const bridge = {
     capture: () => ({ models, errors: [], schema: workSchema || { schemaVersion: 1, origin: 'user', run: { policy: 'manual' },
@@ -29,6 +29,8 @@ async function fixture({ models = ['GPT'], analystAnswers = [], verifierAnswers 
     begin({ runId, schema }) { begins.push({ runId, ref: schema.steps[0].task || (schema.steps[0].input === 'none' ? 'single' : 'work') }); }, end() {},
     async send(names, byModel, meta) {
       const out = {};
+      // Как настоящий мост: каждый цикл — свой прогон с новыми вкладками; вкладка новая, если модель в этом прогоне ещё не открывалась. oldTabs — модели, чья вкладка уже была у владельца.
+      const runOpened = opened.get(meta?.runId) || new Set(); opened.set(meta?.runId, runOpened);
       if (!noJournal) await meta?.onDispatchPrompts?.(Object.fromEntries(names.map((n) => [n, byModel[n] + (isVerifier(byModel[n]) ? verifierJournalSuffix : '') + ' [[AO-abc123]]'])));
       for (const name of names) {
         const text = byModel[name];
@@ -37,7 +39,8 @@ async function fixture({ models = ['GPT'], analystAnswers = [], verifierAnswers 
         if (isAnalyst(text)) answer = analystAnswers.shift();
         else if (isVerifier(text)) answer = verifierAnswers.shift();
         else answer = 'Work ' + name + ' ' + (++work);
-        out[name] = { text: answer, status: 'SUCCESS', answered: true };
+        out[name] = { text: answer, status: 'SUCCESS', answered: true, newTab: !runOpened.has(name) && !oldTabs.includes(name) };
+        runOpened.add(name);
       }
       return { byModel: out };
     }

@@ -522,10 +522,10 @@
     const DETAIL_JSON_MAX = 65536;
     // Verification record of one VERIFY cycle: bounded, only these keys.
     function cleanVerificationRecord(rec) {
-      const keys = ['claim', 'procedure', 'verdict', 'checks', 'independence', 'verifierModel', 'limitations', 'downgrades', 'claimRef', 'standard'];
+      const keys = ['claim', 'procedure', 'verdict', 'checks', 'independence', 'verifierModel', 'analystModel', 'limitations', 'downgrades', 'claimRef', 'standard'];
       if (!isObj(rec) || Object.keys(rec).some((key) => !keys.includes(key)) || !VERDICTS.includes(rec.verdict) ||
           typeof rec.claim !== 'string' || !Array.isArray(rec.procedure) || !Array.isArray(rec.checks) ||
-          typeof rec.independence !== 'string' || typeof rec.verifierModel !== 'string' || jsonSize(rec) > DETAIL_JSON_MAX) throw fail('INVALID_DECISION_DETAIL');
+          typeof rec.independence !== 'string' || typeof rec.verifierModel !== 'string' || (rec.analystModel != null && typeof rec.analystModel !== 'string') || jsonSize(rec) > DETAIL_JSON_MAX) throw fail('INVALID_DECISION_DETAIL');
       return copy(rec);
     }
     // detail is a bounded record of why the policy chose the action: only these keys, bounded sizes.

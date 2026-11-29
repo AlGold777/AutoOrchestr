@@ -164,3 +164,18 @@ test('F1++: основание не засчитывается, если тек�
   // тот же текст (с иными пробелами) принимается
   assert.equal(K.fold([c0, withClaim(v('A  верно'), 'A верно')]).claims.k1.status, 'SUPPORTED');
 });
+
+// S3 (№1, №9): засчитывается запись проверки с наблюдаемой независимостью (новая вкладка или нет); число оснований статус не меняет.
+test('S3: DIFFERENT_MODEL засчитывается, UNPROVEN нет; два основания одной модели не поднимают статус выше одного', () => {
+  const c0 = pk(1, { claims: [{ id: 'k1', rev: 1, statement: 'A верно', status: 'CANDIDATE', basisRefs: [] }] });
+  const one = (st) => ({ bases: [basis('b2', 2, 'REPRODUCIBLE_CHECK')], claims: [{ id: 'k1', rev: 2, statement: 'A верно', status: st, basisRefs: ['b2'] }] });
+  assert.equal(K.fold([c0, pkv(2, one('SUPPORTED'), 'VERIFIED', 'k1@1', 'DIFFERENT_MODEL')]).claims.k1.status, 'SUPPORTED');
+  assert.equal(code(() => K.fold([c0, pkv(2, one('SUPPORTED'), 'VERIFIED', 'k1@1', 'UNPROVEN')])), 'KNOWLEDGE_WEAK_BASIS');
+  // два слабых основания одной модели (ответы модели) без действующей записи проверки статус SUPPORTED не дают, как и одно
+  const twoWeak = { bases: [basis('b2', 2), basis('b3', 2)], claims: [{ id: 'k1', rev: 2, statement: 'A верно', status: 'SUPPORTED', basisRefs: ['b2', 'b3'] }] };
+  assert.equal(code(() => K.fold([c0, pk(2, twoWeak)])), 'KNOWLEDGE_WEAK_BASIS');
+  assert.equal(code(() => K.fold([c0, pk(2, { ...twoWeak, bases: [twoWeak.bases[0]], claims: [{ ...twoWeak.claims[0], basisRefs: ['b2'] }] })])), 'KNOWLEDGE_WEAK_BASIS');
+  // одна действующая запись проверки достаточна; добавление второго основания той же модели ничего не меняет
+  const withExtra = { bases: [basis('b2', 2, 'REPRODUCIBLE_CHECK'), basis('b3', 2)], claims: [{ id: 'k1', rev: 2, statement: 'A верно', status: 'SUPPORTED', basisRefs: ['b2', 'b3'] }] };
+  assert.equal(K.fold([c0, pkv(2, withExtra, 'VERIFIED')]).claims.k1.status, 'SUPPORTED');
+});
