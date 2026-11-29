@@ -128,3 +128,25 @@ test('P7: запрос аналитику различает вердикт SUPP
   assert.match(policyApi.ANALYST_PROMPT, /Вердикт проверки SUPPORTED означает частичную обоснованность и не даёт статус SUPPORTED/);
   assert.match(policyApi.ANALYST_PROMPT, /только по проверке этого утверждения с вердиктом VERIFIED/);
 });
+
+test('P7: при исчерпанном лимите смен стратегии смена, её правила и точка возврата не предлагаются', async () => {
+  const x = await two([cont()]);
+  const r = await x.runner.start({ task: 'Solve it', maxCalls: 7 });
+  const role = (ref) => (/analyst/.test(ref) ? 'analyst' : 'work');
+  const dyn = await policyApi.dynamics({ store: x.store, state: { ...r.state, budget: { maxCalls: 20, usedCalls: 0 } }, role, reserveCalls: 2, maxStrategyChanges: 0, estimateCalls: () => 2, loadPipeline: async () => ({ schema: work2 }) });
+  assert.deepEqual(dyn.actions(), ['CONTINUE', 'VERIFY', 'COMPLETE', 'WAIT_OWNER']);
+  assert.match(dyn.text(), /лимит исчерпан: CHANGE_STRATEGY недоступен/);
+  assert.doesNotMatch(dyn.text(), /точка возврата|НОВЫЙ РАБОЧИЙ ЦИКЛ НЕВОЗМОЖЕН/);
+  const prompt = (actions) => policyApi.buildAnalystTask({ task: 't', summary: 's', budget: 'b', schema: '{}', actions, models: ['GPT'], remaining: 20, reserveCalls: 2 });
+  assert.doesNotMatch(prompt(dyn.actions()), /ПРАВИЛА НОВОЙ СХЕМЫ/);
+  assert.match(prompt(policyApi.ACTIONS), /ПРАВИЛА НОВОЙ СХЕМЫ/);
+});
+
+test('P7: когда проверка не помещается, запрос не называет VERIFY разрешённым', async () => {
+  const x = await two([cont()]);
+  const r = await x.runner.start({ task: 'Solve it', maxCalls: 7 });
+  const at = async (left) => (await policyApi.dynamics({ store: x.store, state: { ...r.state, budget: { maxCalls: left, usedCalls: 0 } }, role: (ref) => (/analyst/.test(ref) ? 'analyst' : 'work'), reserveCalls: 2, estimateCalls: () => 2, loadPipeline: async () => ({ schema: work2 }) })).text();
+  assert.match(await at(3), /VERIFY разрешён/);
+  assert.doesNotMatch(await at(2), /VERIFY разрешён/);
+});
+

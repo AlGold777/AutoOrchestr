@@ -53,7 +53,7 @@ function standardText(std){
  return t;
 }
 function buildAnalystTask({task,summary,budget,schema,actions,verification,refs,models,remaining,latestSummary,reserveCalls=0,knowledge,dynamics,analystModel,owner,standard}={}){
- const rules=strategyRulesText({models,remaining,latestSummary,reserveCalls});
+ const rules=Array.isArray(actions)&&!actions.includes('CHANGE_STRATEGY')?'':strategyRulesText({models,remaining,latestSummary,reserveCalls});
  const refsText=(dynamics?'\n\n'+dynamics:'')+(rules?'\n\n'+rules:'')+(Array.isArray(refs)&&refs.length?'\n\nДОПУСТИМЫЕ ССЫЛКИ:\n'+refs.join('\n'):'');
  // S3 (№4): аналитик знает, что он участник работы и что его выводы проверяет другая модель. Имя неизвестно — строки нет.
  const identity=str(analystModel)?'\nТы — модель '+analystModel+', участник работы; твои прежние выводы проверяет другая модель.':'';
@@ -441,22 +441,22 @@ async function dynamics({store,state,role,extra=null,stagnationLimit=STAGNATION_
  if(strategies.length)rollbackPoint=await lastWorkBefore({store,state,role,n:strategies[strategies.length-1].cycle});
  return {lastAnalystCycle:prior.length?prior[prior.length-1].cycleId:null,used:!!known&&(Object.keys(known.claims).length+Object.keys(known.obligations).length>0),streak,analystCycles:prior.length,strategies,originalKey,rollbackPoint,history,open,best,sigAt,confAt,schemaKey,stagnationLimit,maxStrategyChanges,reserveCalls,workCost:nextWorkCost,
   remaining:state.budget.maxCalls-state.budget.usedCalls,
-  room(){return budgetRoom({remaining:this.remaining,reserveCalls,workCost:nextWorkCost,latestSummary});},
+  room(){const r=budgetRoom({remaining:this.remaining,reserveCalls,workCost:nextWorkCost,latestSummary}),strategyLimit=strategies.length>=maxStrategyChanges;return {...r,change:r.change&&!strategyLimit,strategyLimit};},
   actions(){return allowedActions(this.room());},
   text(){
    const room=this.room();
    const lines=['ДИНАМИКА ИССЛЕДОВАНИЯ (счётчики кода; изменение знаний — наблюдаемый сигнал, не доказательство пользы):',
-    '- циклов аналитика: '+prior.length+'; подряд циклов без подтверждённого результата: '+streak+' (предел '+stagnationLimit+': дальше CONTINUE будет остановлен; VERIFY разрешён)',
-    '- смен стратегии: '+strategies.length+' из '+maxStrategyChanges,
+    '- циклов аналитика: '+prior.length+'; подряд циклов без подтверждённого результата: '+streak+' (предел '+stagnationLimit+': дальше CONTINUE будет остановлен'+(room.verify?'; VERIFY разрешён':'')+')',
+    '- смен стратегии: '+strategies.length+' из '+maxStrategyChanges+(room.strategyLimit?' (лимит исчерпан: CHANGE_STRATEGY недоступен)':''),
     '- осталось вызовов: '+this.remaining+'; резерв на проверку и завершение: '+reserveCalls,
     '- доступно на новый рабочий цикл: '+room.workCalls+' вызовов (вычтены этот ответ, аналитик после цикла и резерв); схема дороже будет отклонена',
     '- следующий рабочий цикл: '+nextWorkCost+' вызовов; CONTINUE '+(room.next?'доступен':'недоступен: доступно меньше '+nextWorkCost),
-    ...(!room.next&&!room.change?['- НОВЫЙ РАБОЧИЙ ЦИКЛ НЕВОЗМОЖЕН: бюджета нет ни на CONTINUE, ни на CHANGE_STRATEGY. '+(room.verify?'Допустимы только проверка накопленного результата (VERIFY) или обоснованная остановка (COMPLETE, WAIT_OWNER).':'Проверка тоже не помещается: допустима только обоснованная остановка (COMPLETE, WAIT_OWNER).')]:[])];
+    ...(!room.next&&!room.change?['- НОВЫЙ РАБОЧИЙ ЦИКЛ НЕВОЗМОЖЕН: '+(room.strategyLimit?'бюджета нет на CONTINUE, а лимит смен стратегии исчерпан':'бюджета нет ни на CONTINUE, ни на CHANGE_STRATEGY')+'. '+(room.verify?'Допустимы только проверка накопленного результата (VERIFY) или обоснованная остановка (COMPLETE, WAIT_OWNER).':'Проверка тоже не помещается: допустима только обоснованная остановка (COMPLETE, WAIT_OWNER).')]:[])];
    for(const h of history)lines.push('- стратегия '+(h.from===1?'исходная':'с цикла '+h.from)+', циклы '+h.from+'–'+h.to+': '+(h.expected?'ожидалось «'+String(h.expected).slice(0,300)+'»; ':'')+'знания '+(h.changed?'менялись':'не менялись')+'; подтверждённые результаты '+(h.confirmed?'были':'не появились'));
    if(open.length)lines.push('- открытые обязательства: '+open.join(', '));
    const lm=known?.methods?.length?known.methods[known.methods.length-1]:null;
    if(lm){const c=v=>String(v).replace(/\s+/g,' ').slice(0,200);lines.push('- последний метод (цикл '+lm.cycleId+'): '+c(lm.method)+(lm.expected?' — ожидалось: '+c(lm.expected):'')+(lm.outcome?' — получено: '+c(lm.outcome):''));}
-   if(rollbackPoint)lines.push('- точка возврата: цикл '+rollbackPoint+' (вернуться к схеме этого цикла: CHANGE_STRATEGY с rollbackTo: '+rollbackPoint+')');
+   if(rollbackPoint&&room.change)lines.push('- точка возврата: цикл '+rollbackPoint+' (вернуться к схеме этого цикла: CHANGE_STRATEGY с rollbackTo: '+rollbackPoint+')');
    return lines.join('\n');
   }};
 }
