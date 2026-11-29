@@ -325,6 +325,12 @@ const STAGNATION_LIMIT=3;
 const knowledgeSig=s=>JSON.stringify([Object.values(s.claims).map(c=>c.id+'|'+c.status+'|'+c.statement).sort(),
  Object.values(s.obligations).map(o=>o.id+'|'+o.status).sort(), // F4: id оснований в подпись не входят
  Object.values(s.contradictions||{}).map(c=>c.id+'|'+c.status).sort(),s.taskVersion]);
+// S7 (№1): подпись подтверждённых результатов — только то, что опирается на запись проверки или вердикт владельца
+// (SUPPORTED/REFUTED допустимы лишь с таким основанием, см. knowledge.js), закрытые обязательства, разрешённые противоречия, версия задачи.
+// Тексты утверждений и кандидаты в подпись не входят.
+const confirmedSig=s=>JSON.stringify([Object.values(s.claims).filter(c=>c.status==='SUPPORTED'||c.status==='REFUTED').map(c=>c.id+'|'+c.status).sort(),
+ Object.values(s.obligations).filter(o=>o.status==='CLOSED').map(o=>o.id).sort(),
+ Object.values(s.contradictions||{}).filter(c=>c.status!=='OPEN').map(c=>c.id+'|'+c.status).sort(),s.taskVersion]);
 // Каноническая форма: без run.policy и опустевшего run, ключи объектов отсортированы.
 const canon=v=>Array.isArray(v)?v.map(canon):isObj(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canon(v[k])])):v;
 const schemaKey=schema=>{const c=copy(schema);if(isObj(c.run)){delete c.run.policy;if(!Object.keys(c.run).length)delete c.run;}return JSON.stringify(canon(c));};
@@ -364,27 +370,29 @@ async function dynamics({store,state,role,extra=null,stagnationLimit=STAGNATION_
  for(let n=1;n<=upTo;n++)packets.push(await store.getPacket(state.researchId,n));
  const nextWorkCost=await workCost({store,state,role,loadPipeline,estimateCalls,workRef});
  const sigCache=new Map();
- const sigAt=n=>{ // знания по пакетам 1..n; для текущего цикла с дельтой extra вместо записанной
+ const sigBoth=n=>{ // подписи знаний (v) и подтверждённых результатов (cv) по пакетам 1..n; для текущего цикла с дельтой extra вместо записанной
   const key=n+(extra&&n>=extra.cycleId?'x':'');
   if(sigCache.has(key))return sigCache.get(key);
-  let v=null;
+  let v=null,cv=null;
   try{
    const list=packets.slice(0,n).filter(Boolean).filter(p=>!(extra&&p.cycleId===extra.cycleId));
    if(extra&&n>=extra.cycleId)list.push({cycleId:extra.cycleId,knowledge:{knowledgeFormat:K.FORMAT,...extra.delta}});
-   v=knowledgeSig(K.fold(list,state.taskVersions,state.ownerEvidence));
+   const f=K.fold(list,state.taskVersions,state.ownerEvidence);v=knowledgeSig(f);cv=confirmedSig(f);
   }catch(_){
    // Отклоняемая дельта текущего цикла в состояние не попадает: считаем состояние без неё (F3), а не «неизвестно».
-   if(extra&&n>=extra.cycleId){try{v=knowledgeSig(K.fold(packets.slice(0,n).filter(Boolean).filter(p=>!(extra&&p.cycleId===extra.cycleId)),state.taskVersions,state.ownerEvidence));}catch(__){v=null;}}
-   else v=null;
+   if(extra&&n>=extra.cycleId){try{const f=K.fold(packets.slice(0,n).filter(Boolean).filter(p=>!(extra&&p.cycleId===extra.cycleId)),state.taskVersions,state.ownerEvidence);v=knowledgeSig(f);cv=confirmedSig(f);}catch(__){v=null;cv=null;}}
+   else{v=null;cv=null;}
   }
-  sigCache.set(key,v);return v;
+  sigCache.set(key,{v,cv});return {v,cv};
  };
- const progressed=n=>{const a=sigAt(n),b=sigAt(n-1);return a!==null&&b!==null&&a!==b;};
+ const sigAt=n=>sigBoth(n).v,confAt=n=>sigBoth(n).cv;
+ const confProgressed=n=>{const a=confAt(n),b=confAt(n-1);return a!==null&&b!==null&&a!==b;};
  const isAnalyst=p=>p&&role(p.pipelineRef)==='analyst';
  const prior=packets.filter(p=>isAnalyst(p)&&(!extra||p.cycleId<extra.cycleId));
- // Подряд идущие циклы аналитика с CONTINUE той же стратегии и без изменений знаний (до текущего).
+ // S7: подряд идущие циклы аналитика с CONTINUE или VERIFY без изменения подписи подтверждённых результатов (до текущего).
+ // Прерывают серию смена стратегии (в т.ч. rollbackTo) и любое иное решение.
  let streak=0;
- for(let i=prior.length-1;i>=0;i--){const p=prior[i];if(p.decision?.detail?.action==='CONTINUE'&&p.decision.action==='CONTINUE'&&!progressed(p.cycleId))streak++;else break;}
+ for(let i=prior.length-1;i>=0;i--){const p=prior[i];if(p.decision?.action==='CONTINUE'&&['CONTINUE','VERIFY'].includes(p.decision?.detail?.action)&&!confProgressed(p.cycleId))streak++;else break;}
  const strategies=[]; // смены стратегии: цикл, ожидание, схема
  for(const p of prior)if(p.decision?.action==='CONTINUE'&&p.decision.detail?.action==='CHANGE_STRATEGY'&&isObj(p.decision.detail.schema))
   strategies.push({cycle:p.cycleId,expected:p.decision.detail.expected||null,key:schemaKey(p.decision.detail.schema)});
@@ -394,8 +402,8 @@ async function dynamics({store,state,role,extra=null,stagnationLimit=STAGNATION_
  const endCycle=extra?extra.cycleId:upTo;
  const history=[],bounds=[0,...strategies.map(x=>x.cycle),endCycle];
  for(let i=0;i<bounds.length-1;i++){
-  const from=bounds[i],to=bounds[i+1],a=sigAt(from),b=sigAt(to-(i===bounds.length-2?1:0));
-  history.push({from:from+1,to:i===bounds.length-2?endCycle:to,expected:i?strategies[i-1].expected:null,changed:a!==null&&b!==null&&a!==b});
+  const from=bounds[i],to=bounds[i+1],a=sigAt(from),b=sigAt(to-(i===bounds.length-2?1:0)),ca=confAt(from),cb=confAt(to-(i===bounds.length-2?1:0));
+  history.push({from:from+1,to:i===bounds.length-2?endCycle:to,expected:i?strategies[i-1].expected:null,changed:a!==null&&b!==null&&a!==b,confirmed:ca!==null&&cb!==null&&ca!==cb});
  }
  let known=null;
  const prior0=packets.slice(0,upTo).filter(Boolean).filter(p=>!(extra&&p.cycleId===extra.cycleId));
@@ -405,15 +413,15 @@ async function dynamics({store,state,role,extra=null,stagnationLimit=STAGNATION_
  // Точка возврата: последний рабочий цикл перед последней сменой стратегии (считается по пакетам, в том числе без rollbackPoint).
  let rollbackPoint=null;
  if(strategies.length)rollbackPoint=await lastWorkBefore({store,state,role,n:strategies[strategies.length-1].cycle});
- return {used:!!known&&(Object.keys(known.claims).length+Object.keys(known.obligations).length>0),streak,analystCycles:prior.length,strategies,originalKey,rollbackPoint,history,open,best,sigAt,schemaKey,stagnationLimit,maxStrategyChanges,reserveCalls,workCost:nextWorkCost,
+ return {used:!!known&&(Object.keys(known.claims).length+Object.keys(known.obligations).length>0),streak,analystCycles:prior.length,strategies,originalKey,rollbackPoint,history,open,best,sigAt,confAt,schemaKey,stagnationLimit,maxStrategyChanges,reserveCalls,workCost:nextWorkCost,
   remaining:state.budget.maxCalls-state.budget.usedCalls,
   text(){
    const lines=['ДИНАМИКА ИССЛЕДОВАНИЯ (счётчики кода; изменение знаний — наблюдаемый сигнал, не доказательство пользы):',
-    '- циклов аналитика: '+prior.length+'; подряд продолжений той же стратегии без изменений знаний: '+streak+' (предел '+stagnationLimit+': дальше CONTINUE будет остановлен)',
+    '- циклов аналитика: '+prior.length+'; подряд циклов без подтверждённого результата: '+streak+' (предел '+stagnationLimit+': дальше CONTINUE будет остановлен; VERIFY разрешён)',
     '- смен стратегии: '+strategies.length+' из '+maxStrategyChanges,
     '- осталось вызовов: '+this.remaining+'; резерв на проверку и завершение: '+reserveCalls,
     '- следующий рабочий цикл: '+nextWorkCost+' вызовов и 1 аналитику; CONTINUE будет остановлен, если осталось меньше '+nextWorkCost+'+1+'+reserveCalls+' (резерв)'];
-   for(const h of history)lines.push('- стратегия '+(h.from===1?'исходная':'с цикла '+h.from)+', циклы '+h.from+'–'+h.to+': '+(h.expected?'ожидалось «'+String(h.expected).slice(0,300)+'»; ':'')+'знания '+(h.changed?'менялись':'не менялись'));
+   for(const h of history)lines.push('- стратегия '+(h.from===1?'исходная':'с цикла '+h.from)+', циклы '+h.from+'–'+h.to+': '+(h.expected?'ожидалось «'+String(h.expected).slice(0,300)+'»; ':'')+'знания '+(h.changed?'менялись':'не менялись')+'; подтверждённые результаты '+(h.confirmed?'были':'не появились'));
    if(open.length)lines.push('- открытые обязательства: '+open.join(', '));
    const lm=known?.methods?.length?known.methods[known.methods.length-1]:null;
    if(lm){const c=v=>String(v).replace(/\s+/g,' ').slice(0,200);lines.push('- последний метод (цикл '+lm.cycleId+'): '+c(lm.method)+(lm.expected?' — ожидалось: '+c(lm.expected):'')+(lm.outcome?' — получено: '+c(lm.outcome):''));}
@@ -504,7 +512,7 @@ function createPolicy({registry,models=null,validateSchema=null,estimateCalls=nu
    if(exhausted)return {action:'PAUSE',reason:'BUDGET_EXHAUSTED',detail};
    // P5: рациональная остановка. Стагнация и резерв проверяются счётчиками; пауза возобновляема, лучший кандидат и причина — в detail.
    if(dyn){ // F3: не зависит от наличия записей в реестре
-    const cur=dyn.sigAt(state.lastCommittedPacket),before=dyn.sigAt(state.lastCommittedPacket-1);
+    const cur=dyn.confAt(state.lastCommittedPacket),before=dyn.confAt(state.lastCommittedPacket-1);
     if(cur!==null&&cur===before&&dyn.streak+1>=stagnationLimit)return stop('STAGNATION');
     // №17: остаток должен покрыть рабочий цикл, 1 вызов аналитика и резерв.
     if(remaining<dyn.workCost+1+reserveCalls)return stop('BUDGET_RESERVE');

@@ -235,18 +235,18 @@ test('P5: формально меняющийся реестр не позвол
   assert.match(r.state.lastDecision.detail.errors[0], /лучшие кандидаты: k1 \[CANDIDATE\]/);
   assert.match(r.state.lastDecision.detail.errors[1], /открытые обязательства: o1/);
   // счётчик виден аналитику до остановки
-  assert.match(x.prompts[5], /подряд продолжений той же стратегии без изменений знаний: 1 \(предел 3/);
-  assert.match(x.prompts[7], /без изменений знаний: 2 \(предел 3/);
-  assert.equal(x.prompts.length, 8); // пятый цикл аналитика не запускался
+  assert.match(x.prompts[3], /подряд циклов без подтверждённого результата: 1 \(предел 3/);
+  assert.match(x.prompts[5], /без подтверждённого результата: 2 \(предел 3/);
+  assert.equal(x.prompts.length, 6); // четвёртый цикл аналитика не запускался
 });
 
 test('P5: при стагнации допустима смена стратегии, ожидание записывается и показывается следующему аналитику', async () => {
-  const x = await fixture({ analystAnswers: [cont(delta1), cont(revBump(2)), cont(revBump(3)),
+  const x = await fixture({ analystAnswers: [cont(delta1), cont(revBump(2)),
     json({ action: 'CHANGE_STRATEGY', reason: 'метод исчерпан', refs: [REF], schema: stratSchema('иной метод'), expected: 'найти контрпример к k1', knowledge: revBump(4) }),
     json({ action: 'COMPLETE', reason: 'стоп', refs: [REF] })] });
   const r = await x.runner.start({ task: 'Solve it', maxCalls: 40 });
   assert.notEqual(r.state.lastDecision.reason, 'STAGNATION');
-  const p = await x.store.getPacket(r.researchId, 8);
+  const p = await x.store.getPacket(r.researchId, 6);
   assert.equal(p.decision.detail.expected, 'найти контрпример к k1');
   const last = x.prompts[x.prompts.length - 1];
   assert.match(last, /смен стратегии: 1 из 5/); assert.match(last, /ожидалось «найти контрпример к k1»; знания не менялись/);
