@@ -8971,6 +8971,7 @@ document.addEventListener('click', (event) => {
             pauseReason: result.pauseReason, lastDecision: result.lastDecision,
             // Вопрос аналитика владельцу виден рядом с полем ответа.
             ownerQuestion: result.pauseReason === 'WAIT_OWNER' ? { question: result.lastDecision?.detail?.question, claimRef: result.lastDecision?.detail?.claimRef } : undefined,
+            standard: result.state?.standard,
             lastOutcome: result.outcomes?.at(-1), result: result.report?.answers, closeCopy: result.closeCopy
         });
         const circleErrorText = (error) => ({
@@ -8979,6 +8980,12 @@ document.addEventListener('click', (event) => {
         }[String(error?.message || error)] || String(error?.message || error));
         // An outcome left unknown by Stop or a reload: the two human choices appear next to Status.
         const showCircleResult = (result) => {
+            // Вывод по утверждению — при вопросе WAIT_OWNER с claimRef; метод — ещё и при формальном стандарте (FORMALLY_VERIFIED).
+            const bound = result.pauseReason === 'WAIT_OWNER' && Boolean(result.lastDecision?.detail?.claimRef);
+            const resultRow = document.getElementById('circle-owner-result-row');
+            const methodRow = document.getElementById('circle-owner-method-row');
+            if (resultRow) resultRow.hidden = !bound;
+            if (methodRow) methodRow.hidden = !(bound && result.state?.standard?.level === 'FORMALLY_VERIFIED');
             showCircleStatus(result.activeElsewhere ? 'Circle: исследование идёт в другой вкладке.' : circleSummary(result));
             for (const id of ['circle-abandon-unknown', 'circle-close']) {
                 const button = document.getElementById(id);
@@ -9068,7 +9075,7 @@ document.addEventListener('click', (event) => {
                 setPipelineRunUi(true);
                 updateDebateButtonsUi();
                 showCircleStatus('Circle: подготовка запуска и проверка бэкапа.');
-                const result = await circlePageRunner.start({ task, maxCalls, onProgress: showCircleStatus });
+                const result = await circlePageRunner.start({ task, maxCalls, standard: document.getElementById('circle-standard')?.value || 'fresh-tab', onProgress: showCircleStatus });
                 showCircleResult(result);
                 await refreshCircleResearches(circlePageRunner, result.researchId).catch(() => {});
                 const outcome = result.outcomes?.at(-1)?.outcome || result.state?.phase;
@@ -9146,10 +9153,21 @@ document.addEventListener('click', (event) => {
                 // Ответ или указание владельца: только при продолжении; пустой текст без флажка — ввода нет.
                 const ownerField = document.getElementById('circle-owner-input');
                 const ownerNewTask = document.getElementById('circle-owner-new-task');
-                if (mode === 'resume' && (ownerField?.value.trim() || ownerNewTask?.checked)) options.ownerInput = { text: ownerField?.value || '', newTask: Boolean(ownerNewTask?.checked) };
+                const ownerMethod = document.getElementById('circle-owner-method');
+                const ownerResult = document.getElementById('circle-owner-result');
+                const methodText = ownerMethod?.closest('[hidden]') ? '' : (ownerMethod?.value.trim() || '');
+                const resultValue = ownerResult?.closest('[hidden]') ? '' : (ownerResult?.value || '');
+                if (mode === 'resume' && (ownerField?.value.trim() || ownerNewTask?.checked || methodText || resultValue)) {
+                    options.ownerInput = { text: ownerField?.value || '', newTask: Boolean(ownerNewTask?.checked) };
+                    if (methodText) options.ownerInput.procedureRef = methodText;
+                    if (resultValue) options.ownerInput.result = resultValue;
+                }
                 const result = mode === 'resume' ? await runner.resume(id, options) : await runner.resolveUnknown(id, mode === 'close' ? 'close' : 'abandon', options);
                 showCircleResult(result);
-                if (options.ownerInput && result.outcomes?.some((o) => o.outcome === 'RESUMED')) { if (ownerField) ownerField.value = ''; if (ownerNewTask) ownerNewTask.checked = false; }
+                if (options.ownerInput && result.outcomes?.some((o) => o.outcome === 'RESUMED')) {
+                    if (ownerField) ownerField.value = ''; if (ownerNewTask) ownerNewTask.checked = false;
+                    if (ownerMethod) ownerMethod.value = ''; if (ownerResult) ownerResult.value = '';
+                } else if (options.ownerInput) showNotification('Ввод не записан: исследование занято или резервная копия не снята. Поля сохранены', 'warn');
                 await refreshCircleResearches(runner, id).catch(() => {});
                 if (result.closeCopy?.verified === false) {
                     showNotification('Circle: исследование закрыто, но резервная копия не создана. Создайте её в настройках копий.', 'warn');

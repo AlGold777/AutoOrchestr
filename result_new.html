@@ -1004,6 +1004,12 @@
                         <select id="circle-schema-select"><option value="">Холст Circle</option></select>
                         <label for="circle-call-budget">Circle · общий лимит вызовов</label>
                         <input id="circle-call-budget" type="number" min="1" max="10000" value="24" style="width:72px">
+                        <label for="circle-standard">Стандарт исследования</label>
+                        <select id="circle-standard">
+                            <option value="fresh-tab" selected>Другая модель в новой вкладке</option>
+                            <option value="different-model">Другая модель</option>
+                            <option value="formal">Формальная проверка методом владельца</option>
+                        </select>
                         <button type="button" id="circle-backup-settings" class="btn">Backup settings</button>
                         <label for="circle-research-select">Сохранённое исследование</label>
                         <select id="circle-research-select" style="max-width:100%"></select>
@@ -1015,6 +1021,18 @@
                         <textarea id="circle-owner-input" maxlength="4000" rows="3" style="width:100%"></textarea>
                         <label for="circle-owner-new-task">Новая постановка задачи</label>
                         <input id="circle-owner-new-task" type="checkbox">
+                        <span id="circle-owner-result-row" hidden>
+                            <label for="circle-owner-result">Вывод по утверждению</label>
+                            <select id="circle-owner-result">
+                                <option value="">—</option>
+                                <option value="PASS">Подтверждает</option>
+                                <option value="FAIL">Опровергает</option>
+                            </select>
+                        </span>
+                        <span id="circle-owner-method-row" hidden>
+                            <label for="circle-owner-method">Метод проверки</label>
+                            <input id="circle-owner-method" type="text" maxlength="500">
+                        </span>
                         <button type="button" id="circle-status" class="btn">Status</button>
                             <button type="button" id="circle-resume" class="btn">Продолжить</button>
                             <button type="button" id="circle-abandon-unknown" class="btn" hidden>Продолжить без пачки</button>

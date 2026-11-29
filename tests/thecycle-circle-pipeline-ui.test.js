@@ -28,5 +28,5 @@ test('Circle controls and stop route are wired in the real page',()=>{
  assert.match(html,/data-name="Circle"/);assert.match(html,/id="circle-call-budget"/);
  assert.match(html,/src="disput\/thecycle\/circle-runtime.js"/);
  assert.match(source,/if \(circlePageRunner\) \{\s+const bridgeRun = theCycleBridgeRunId;\s+await circlePageRunner\.stop\(\);/);
- assert.match(source,/circlePageRunner\.start\(\{ task, maxCalls, onProgress: showCircleStatus \}\)/);
+ assert.match(source,/circlePageRunner\.start\(\{ task, maxCalls, standard: [^}]+, onProgress: showCircleStatus \}\)/);
 });
