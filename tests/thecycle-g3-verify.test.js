@@ -50,7 +50,7 @@ test('P7: no third model, but the verifier is not the author of the claim: the c
 test('verifier prompt larger than 0.8 of maxPromptChars pauses before sending', async () => {
   const big = json({ action: 'VERIFY', reason: 'r', refs: [REF], claim: 'x'.repeat(2000), procedure: Array.from({ length: 10 }, (_, i) => ({ id: 'p' + i, check: 'y'.repeat(600) })) });
   const x = await fixture({ models: TWO, analystAnswers: [big], verifierAnswers: [verdict('VERIFIED')] });
-  const r = await x.runner.start({ task: 'Solve it', maxCalls: 12, maxPromptChars: 9600 });
+  const r = await x.runner.start({ task: 'Solve it', maxCalls: 12, maxPromptChars: 10000 });
   assert.equal(r.state.phase, 'PAUSED'); assert.equal(r.state.lastDecision.reason, 'VERIFY_PROMPT_TOO_LARGE');
   assert.equal(x.sent.filter((s) => isVerifier(s.text)).length, 0);
 });

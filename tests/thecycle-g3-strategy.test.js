@@ -104,7 +104,7 @@ test('analyst task carries the new-schema rules with real models and budget; a s
   assert.match(text, /ПРАВИЛА НОВОЙ СХЕМЫ \(CHANGE_STRATEGY\):/);
   assert.match(text, /ref раундов строго r1, r2, r3/);
   assert.match(text, /только из списка: GPT/);
-  assert.match(text, /не больше 8 \(остаток 9/);
+  assert.match(text, /не больше 5 \(остаток 9/);
   assert.ok(text.indexOf('ПРАВИЛА НОВОЙ СХЕМЫ') < text.indexOf('ДОПУСТИМЫЕ ССЫЛКИ'));
   // the old names are rejected by the engine as before: the code only hints, never repairs
   const bad = { schemaVersion: 1, origin: 'user', steps: [round('branch_A', { input: 'none' })] };

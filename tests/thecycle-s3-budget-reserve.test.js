@@ -2,7 +2,7 @@
 // S3 №17: резерв бюджета считает цикл целиком (участники + аналитик + резерв); проверка до отправки перед каждым новым рабочим циклом.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { fixture, json } = require('./thecycle-g3-fixture.js');
+const { fixture, json, isAnalyst } = require('./thecycle-g3-fixture.js');
 const policyApi = require('../disput/thecycle/circle-policy.js');
 
 const REF = 'cycle=1 step=1 model=GPT';
@@ -77,5 +77,54 @@ test('№17: строка динамики называет стоимость �
   assert.equal(cost, 2);
   const dyn = await policyApi.dynamics({ store, state, role: (ref) => (/analyst/.test(ref) ? 'analyst' : 'work'), reserveCalls: 2, estimateCalls: () => 2, loadPipeline: async () => ({ schema: work2 }) });
   assert.equal(dyn.workCost, 2);
-  assert.match(dyn.text(), /следующий рабочий цикл: 2 вызовов и 1 аналитику; CONTINUE будет остановлен, если осталось меньше 2\+1\+2 \(резерв\)/);
+  assert.match(dyn.text(), /следующий рабочий цикл: 2 вызовов; CONTINUE недоступен: доступно меньше 2/);
+});
+
+// Остаток в запросе аналитику считается до его ответа: ответ 1 + следующий аналитик 1 + резерв 2.
+test('P7: допустимые действия и доступные вызовы считаются по остатку и резерву', async () => {
+  const x = await two([cont()]);
+  const r = await x.runner.start({ task: 'Solve it', maxCalls: 7 });
+  const at = async (left, latestSummary = false) => policyApi.dynamics({ store: x.store, state: { ...r.state, budget: { maxCalls: left, usedCalls: 0 } }, role: (ref) => (/analyst/.test(ref) ? 'analyst' : 'work'), reserveCalls: 2, latestSummary, estimateCalls: () => 2, loadPipeline: async () => ({ schema: work2 }) });
+  const all = ['CONTINUE', 'CHANGE_STRATEGY', 'VERIFY', 'COMPLETE', 'WAIT_OWNER'];
+  assert.deepEqual((await at(6)).actions(), all);
+  assert.deepEqual((await at(5)).actions(), all.slice(1));
+  assert.deepEqual((await at(5, true)).actions(), all.slice(2)); // схема со сводкой стоит минимум 2
+  assert.deepEqual((await at(4)).actions(), all.slice(2));
+  assert.deepEqual((await at(2)).actions(), all.slice(3));
+  assert.match((await at(6)).text(), /доступно на новый рабочий цикл: 2 вызовов/);
+  assert.doesNotMatch((await at(5)).text(), /НОВЫЙ РАБОЧИЙ ЦИКЛ НЕВОЗМОЖЕН/);
+  assert.match((await at(4)).text(), /НОВЫЙ РАБОЧИЙ ЦИКЛ НЕВОЗМОЖЕН.*проверка накопленного результата \(VERIFY\)/);
+  assert.match((await at(2)).text(), /НОВЫЙ РАБОЧИЙ ЦИКЛ НЕВОЗМОЖЕН.*Проверка тоже не помещается/);
+});
+
+const sized = (calls) => ({ schemaVersion: 1, origin: 'user', steps: Array.from({ length: calls }, (_, i) => ({ ref: 'r' + (i + 1), kind: 'round', input: i ? 'previous' : 'none', models: [{ name: 'GPT' }] })) });
+const change = (calls) => json({ action: 'CHANGE_STRATEGY', reason: 'иначе', refs: [REF], schema: sized(calls) });
+
+test('P7: названный аналитику предел схемы совпадает с проверкой контроллера', async () => {
+  // лимит 10, рабочий цикл 2 → остаток 8 в запросе аналитику, на новую схему 4
+  const fits = await two([change(4), json({ action: 'WAIT_OWNER', reason: 'стоп', refs: [], question: 'q' })]);
+  const ok = await fits.runner.start({ task: 'Solve it', maxCalls: 10 });
+  const prompts = fits.sent.filter((s) => isAnalyst(s.text)).map((s) => s.text);
+  assert.match(prompts[0], /не больше 4 \(остаток 8/);
+  assert.notEqual(ok.state.lastDecision.reason, 'STRATEGY_REJECTED');
+  assert.equal(ok.state.budget.usedCalls, 8);
+  // остаток 3: нового цикла нет и правил новой схемы тоже, проверка помещается
+  assert.match(prompts[1], /ДОСТУПНЫЕ ДЕЙСТВИЯ:\nVERIFY, COMPLETE, WAIT_OWNER\n/);
+  assert.doesNotMatch(prompts[1], /Всего запросов/);
+  const over = await two([change(5)]);
+  const rejected = await over.runner.start({ task: 'Solve it', maxCalls: 10 });
+  assert.equal(rejected.state.lastDecision.reason, 'STRATEGY_REJECTED');
+});
+
+test('P7: при невозможном рабочем цикле аналитику предлагаются только проверка и остановка', async () => {
+  const x = await two([json({ action: 'WAIT_OWNER', reason: 'стоп', refs: [], question: 'q' })]);
+  await x.runner.start({ task: 'Solve it', maxCalls: 6 }); // остаток 4
+  const prompt = x.sent.find((s) => isAnalyst(s.text)).text;
+  assert.match(prompt, /ДОСТУПНЫЕ ДЕЙСТВИЯ:\nVERIFY, COMPLETE, WAIT_OWNER\n/);
+  assert.match(prompt, /НОВЫЙ РАБОЧИЙ ЦИКЛ НЕВОЗМОЖЕН/);
+});
+
+test('P7: запрос аналитику различает вердикт SUPPORTED и статус SUPPORTED', () => {
+  assert.match(policyApi.ANALYST_PROMPT, /Вердикт проверки SUPPORTED означает частичную обоснованность и не даёт статус SUPPORTED/);
+  assert.match(policyApi.ANALYST_PROMPT, /только по проверке этого утверждения с вердиктом VERIFIED/);
 });

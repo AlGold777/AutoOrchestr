@@ -184,7 +184,7 @@ function createCircleRunner({bridge,storage=root.chrome?.storage?.local,
      const p=state.lastCommittedPacket!=null?await store.getPacket(state.researchId,state.lastCommittedPacket):null;
      if(p?.decision?.reason==='BUDGET_RESERVE'&&role==='analyst'){ // P7: аналитику называют доступный рабочий бюджет и просят менее затратный путь
       const bg=state.budget||{},left=Number(bg.maxCalls)-Number(bg.usedCalls);
-      return '\n\n[CIRCLE: предыдущее решение CONTINUE отклонено, код BUDGET_RESERVE: рабочий цикл не помещается в остаток с учётом аналитика и резерва'+(Number.isFinite(left)?' (осталось вызовов: '+left+')':'')+'. Выбери менее затратный путь: CHANGE_STRATEGY с более дешёвой схемой, VERIFY или COMPLETE]\n[END OF REFUSAL]';
+      return '\n\n[CIRCLE: предыдущее решение CONTINUE отклонено, код BUDGET_RESERVE: рабочий цикл не помещается в остаток с учётом аналитика и резерва'+(Number.isFinite(left)?' (осталось вызовов: '+left+')':'')+'. Выбери менее затратный путь из раздела «ДОСТУПНЫЕ ДЕЙСТВИЯ»]\n[END OF REFUSAL]';
      }
      if(p?.decision?.reason!=='DECISION_FORMAT_INVALID'||roleOfRef(p.pipelineRef)!==role)return '';
      const errors=(p.decision.detail?.errors||[]).map(e=>'- '+String(e)).join('\n').slice(0,2000);
@@ -244,9 +244,9 @@ function createCircleRunner({bridge,storage=root.chrome?.storage?.local,
          if(p?.status!=='RECORDED_RESULT'||roleOfRef(p.pipelineRef)!=='work')continue;
          try{const c=await contextApi.readCycle(store,state.researchId,n);for(const a of c.answers)allowedRefs.push('cycle='+n+' step='+a.step+' model='+a.model);}catch(_){}
         }
-        const dyn=await policyApi.dynamics({store,state,role:ref=>roleOfRef(ref),reserveCalls:RESERVE_CALLS,loadPipeline,estimateCalls:probe.estimateCalls,workRef:registry.find(e=>e.role==='work')?.ref});
+        const dyn=await policyApi.dynamics({store,state,role:ref=>roleOfRef(ref),reserveCalls:RESERVE_CALLS,loadPipeline,estimateCalls:probe.estimateCalls,workRef:registry.find(e=>e.role==='work')?.ref,latestSummary:contextMode==='latest-summary'});
         const analystModel=(analyst?.schema?.steps||[]).flatMap(st=>st?.models||[]).find(m=>m&&m.enabled!==false&&typeof m.name==='string'&&m.name.trim())?.name;
-        const parts={analystModel,dynamics:dyn?dyn.text():'',task:state.task,budget:policyApi.budgetText(state.budget),schema:current,actions:policyApi.ACTIONS,verification,refs:allowedRefs.slice(-40),models,remaining:state.budget.maxCalls-state.budget.usedCalls,latestSummary:contextMode==='latest-summary'};
+        const parts={analystModel,dynamics:dyn?dyn.text():'',task:state.task,budget:policyApi.budgetText(state.budget),schema:current,actions:dyn?dyn.actions():policyApi.ACTIONS,reserveCalls:RESERVE_CALLS,verification,refs:allowedRefs.slice(-40),models,remaining:state.budget.maxCalls-state.budget.usedCalls,latestSummary:contextMode==='latest-summary'};
         const summaryPart=policyApi.summaryInfo(answers,packet.cycleId,contextMode,report.steps.length);
         let summary=summaryPart.text;
         // P4: the accumulated knowledge is part of the prompt. Neither the template nor the knowledge is cut silently:

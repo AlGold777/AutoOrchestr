@@ -204,7 +204,7 @@ test('CHANGE_STRATEGY: длинный ввод владельца сокраща
   };
   const run = async (ownerText) => {
     const x = await fixture({ models: ['GPT'], analystAnswers: [wait({ claimRef: 'k1@1' }), mk(5000)] });
-    const r = await x.runner.start({ task: 'Solve it', maxCalls: 20, maxPromptChars: 16400 });
+    const r = await x.runner.start({ task: 'Solve it', maxCalls: 20, maxPromptChars: 16800 });
     return x.runner.resume(r.researchId, { ownerInput: { text: ownerText } });
   };
   const small = await run('да');
