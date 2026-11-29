@@ -51,7 +51,7 @@
    "verifiers": [
     "gpt"
    ],
-   "status": "queued"
+   "status": "done"
   },
   {
    "id": "p7-r8",
@@ -61,7 +61,27 @@
    "verifiers": [
     "gpt"
    ],
-   "status": "queued"
+   "status": "done"
+  },
+  {
+   "id": "p7-r9",
+   "pipeline": "P7 Gemini-DS",
+   "taskFile": "docs/TheCycle/runs/P7-live_2026-11-28/schema/task1.txt",
+   "maxCalls": 25,
+   "verifiers": [
+    "gpt"
+   ],
+   "status": "running"
+  },
+  {
+   "id": "p7-r10",
+   "pipeline": "P7 Gemini-DS",
+   "taskFile": "docs/TheCycle/runs/P7-live_2026-11-28/schema/task2.txt",
+   "maxCalls": 25,
+   "verifiers": [
+    "gpt"
+   ],
+   "status": "running"
   }
  ]
 }
