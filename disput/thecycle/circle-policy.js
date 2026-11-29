@@ -635,6 +635,7 @@ function createPolicy({registry,models=null,validateSchema=null,estimateCalls=nu
     const room=Math.floor(0.8*maxPromptChars)-buildAnalystTask({task:'',summary:'',budget:'',schema:'',actions:ACTIONS,owner:ownerPartText(state,true),standard:KN().standardOf(state)}).length-2000;
     if(JSON.stringify(schema,null,1).length>room)return {action:'PAUSE',reason:'STRATEGY_REJECTED',detail:{...detail,errors:['SCHEMA_TOO_LARGE_FOR_PROMPT']}};
    }
+   if(schema&&typeof schema==='object'&&!['builtin','user'].includes(schema.origin))schema.origin='user';
    const checked=validateSchema(schema);
    if(!checked.ok)return reject(checked.errors||['схема отклонена']);
    const foreign=[...new Set(modelsOfSchema(schema))].filter(m=>!models.includes(m));

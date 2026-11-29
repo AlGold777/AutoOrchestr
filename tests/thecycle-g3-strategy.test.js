@@ -43,6 +43,17 @@ test('after a strategy change the following work cycle keeps the new schema and 
   assert.doesNotMatch(x.sent[4].text, /другая стратегия/);
 });
 
+test('schema without origin: origin=user is filled in, the rest is still validated', async () => {
+  const noOrigin = newSchema(); delete noOrigin.origin;
+  const x = await fixture({ analystAnswers: [change(noOrigin), done] });
+  const r = await closePartial(x.runner, await x.runner.start({ task: 'Solve it', maxCalls: 10 }));
+  assert.equal(r.state.phase, 'COMPLETED');
+  const reopened = await createStateStore({ indexedDB: x.indexedDB });
+  assert.equal((await reopened.getPacket(r.researchId, 2)).decision.detail.schema.origin, 'user');
+  const bad = await fixture({ analystAnswers: [change({ schemaVersion: 1, steps: [round('r1', { bogus: 1 })] })] });
+  rejected(await bad.runner.start({ task: 'Solve it', maxCalls: 6 }));
+});
+
 test('rejected: invalid schema, foreign model, stopMarks, too expensive, too big', async () => {
   const cases = [
     [{ schemaVersion: 1, origin: 'user', steps: [round('r1', { bogus: 1 })] }, null],
