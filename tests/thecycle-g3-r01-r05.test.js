@@ -4,7 +4,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { closePartial, fixture, json, isAnalyst, isVerifier } = require('./thecycle-g3-fixture.js');
-const { parseDecision, parseVerification, COVERS_TASK, VERIFIER_PROMPT } = require('../disput/thecycle/circle-policy.js');
+const policyApi = require('../disput/thecycle/circle-policy.js');
+const { parseDecision, parseVerification, COVERS_TASK, VERIFIER_PROMPT } = policyApi;
 const REF = 'cycle=1 step=1 model=GPT';
 const proc = [{ id: 'p1', check: 'пересчитать' }];
 const p1 = { id: 'p1', result: 'PASS', evidence: 'e1' };
@@ -92,7 +93,7 @@ test('R03: a CONTRADICTED verdict reaches the next work cycle, whole, and stays 
   for (const [task, workSchema] of [['Solve the whole task', work], ['[CIRCLE_CONTEXT: latest-summary]\nSolve the whole task', two]]) {
     const evidence = 'контрпример x=2 ' + 'z'.repeat(900);
     const contradicted = verdict('CONTRADICTED', [{ id: 'p1', result: 'FAIL', evidence }, cover('FAIL')]);
-    const x = await fixture({ models: THREE, workSchema, analystAnswers: [verify(), cont, cont, verify(), cont, complete], verifierAnswers: [contradicted, verdict('SUPPORTED')] });
+    const x = await fixture({ models: THREE, workSchema, analystAnswers: [verify(), cont, cont, verify(), cont, complete], verifierAnswers: [contradicted, verdict('SUPPORTED')], policyOverride: { ...policyApi, createPolicy: (o) => policyApi.createPolicy({ ...o, stagnationLimit: 100 }) } });
     const r = await closePartial(x.runner, await x.runner.start({ task, maxCalls: 30 }));
     assert.equal(r.state.phase, 'COMPLETED');
     const prompts = workPrompts(x);

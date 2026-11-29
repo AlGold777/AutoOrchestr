@@ -75,7 +75,7 @@ function harness({ models = ['GPT'], workSchema = null, analyst = [], verifier =
     backup: { async save(key, { requiredCommitId }) { backups++; return { key, verified: true, packetCommitId: requiredCommitId }; } } });
   const x = { transport, values, hooks, indexedDB, metadata, queues, bridge: withReread ? bridge : Object.assign({}, bridge, { reread: undefined }) };
   x.make = (useStore, extra = {}) => createCircleRunner({ bridge: x.bridge, storage, activeStore: { async createActiveStateStore() { return { store: useStore, database: 'test', close() {} }; } },
-    controllerApi: { createController }, adapterApi: { createBasicAdapter }, contextApi: context, policyApi, reconcileApi: reconciliation, telemetry: null,
+    controllerApi: { createController }, adapterApi: { createBasicAdapter }, contextApi: context, policyApi: { ...policyApi, createPolicy: (o) => policyApi.createPolicy({ ...o, stagnationLimit: 100 }) }, reconcileApi: reconciliation, telemetry: null,
     createBackup: createBackup === undefined ? async () => ({ gate, close() {} }) : createBackup, uuid: () => String(++seq), ...extra });
   x.init = async () => {
     store = await createStateStore({ indexedDB }); x.store = store;

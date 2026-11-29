@@ -173,6 +173,23 @@
 
   // packets: пакеты исследования; taskVersions: [{taskVersion, atCycle}] из research.state.
   // Пакет без knowledge — пустая дельта. Первая же недопустимая дельта (или формат новее известного) — исключение.
+  // S7: записанные пакеты старых версий могли нести нестроковые поля метода (expected/outcome): при свёртке они приводятся к тексту
+  // в пределах лимита и не валят восстановление. Строгая проверка — только для нового решения (пакет с fresh: true).
+  const METHOD_TEXT_MAX = 500;
+  const asText = (v) => (typeof v === 'string' ? v : JSON.stringify(v) ?? String(v)).slice(0, METHOD_TEXT_MAX);
+  function legacyMethods(k) {
+    if (!isObj(k) || !Array.isArray(k.methods)) return k;
+    const methods = [];
+    for (const m of k.methods) {
+      if (!isObj(m)) { methods.push(m); continue; }
+      const c = { ...m };
+      if (c.method !== undefined && typeof c.method !== 'string') c.method = asText(c.method);
+      if (c.expected !== undefined && typeof c.expected !== 'string') c.expected = asText(c.expected);
+      if (c.outcome !== undefined && typeof c.outcome !== 'string') c.outcome = asText(c.outcome);
+      if (str(c.method)) methods.push(c);
+    }
+    return { ...k, methods };
+  }
   function fold(packets, taskVersions, ownerEvidence) {
     const ordered = [...(packets || [])].sort((a, b) => a.cycleId - b.cycleId);
     const ctx = { packets: new Map(ordered.map((p) => [p.cycleId, p])), ownerEvidence: ownerEvidence || [] };
@@ -181,7 +198,7 @@
     let vi = 0;
     for (const p of ordered) {
       while (vi < versions.length && versions[vi].atCycle <= p.cycleId) state = applyTaskVersion(state, versions[vi++].taskVersion);
-      if (p.knowledge !== undefined && p.knowledge !== null) state = applyDelta(state, p.knowledge, p.cycleId, ctx);
+      if (p.knowledge !== undefined && p.knowledge !== null) state = applyDelta(state, p.fresh ? p.knowledge : legacyMethods(p.knowledge), p.cycleId, ctx);
     }
     while (vi < versions.length) state = applyTaskVersion(state, versions[vi++].taskVersion);
     return state;
@@ -200,7 +217,7 @@
       const p = await store.getPacket(state.researchId, n);
       if (p) packets.push(p);
     }
-    if (extra) packets.push({ cycleId: extra.cycleId, knowledge: { knowledgeFormat: FORMAT, ...extra.delta } });
+    if (extra) packets.push({ cycleId: extra.cycleId, fresh: true, knowledge: { knowledgeFormat: FORMAT, ...extra.delta } });
     return fold(packets, state.taskVersions, state.ownerEvidence);
   }
 
@@ -251,11 +268,13 @@
       return { text: lines.join('\n'), truncated };
     };
     let withIds = true, out = render(true);
+    // S7: пока id перечисляются, в каждом непустом разделе остаётся хотя бы первая строка; id снимаются раньше, чем исчезает раздел.
     while (out.text.length > maxChars) {
+      const floor = withIds ? 1 : 0;
       let i = shownN.length - 1;
-      while (i >= 0 && !shownN[i]) i--;
+      while (i >= 0 && shownN[i] <= floor) i--;
       if (i < 0) {
-        if (withIds) { withIds = false; out = render(false); if (out.text.length <= maxChars) break; }
+        if (withIds) { withIds = false; out = render(false); continue; }
         out = { text: '', truncated: 0 };
         break;
       }

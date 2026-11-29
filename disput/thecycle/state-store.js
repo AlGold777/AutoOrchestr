@@ -669,7 +669,7 @@
             try {
               if (!K) throw fail('KNOWLEDGE_UNAVAILABLE');
               const all = (await request(s.packets.getAll())).filter((p) => p.researchId === state.researchId && p.cycleId !== packet.cycleId);
-              K.fold([...all, { cycleId: packet.cycleId, knowledge: { knowledgeFormat: K.FORMAT, ...knowledgeDelta } }], state.taskVersions, state.ownerEvidence);
+              K.fold([...all, { cycleId: packet.cycleId, fresh: true, knowledge: { knowledgeFormat: K.FORMAT, ...knowledgeDelta } }], state.taskVersions, state.ownerEvidence);
               packet.knowledge = { knowledgeFormat: K.FORMAT, ...copy(knowledgeDelta) };
             } catch (error) {
               if (!str(error?.code) || !/^KNOWLEDGE_/.test(error.code)) throw error;

@@ -376,7 +376,7 @@ async function dynamics({store,state,role,extra=null,stagnationLimit=STAGNATION_
   let v=null,cv=null;
   try{
    const list=packets.slice(0,n).filter(Boolean).filter(p=>!(extra&&p.cycleId===extra.cycleId));
-   if(extra&&n>=extra.cycleId)list.push({cycleId:extra.cycleId,knowledge:{knowledgeFormat:K.FORMAT,...extra.delta}});
+   if(extra&&n>=extra.cycleId)list.push({cycleId:extra.cycleId,fresh:true,knowledge:{knowledgeFormat:K.FORMAT,...extra.delta}});
    const f=K.fold(list,state.taskVersions,state.ownerEvidence);v=knowledgeSig(f);cv=confirmedSig(f);
   }catch(_){
    // Отклоняемая дельта текущего цикла в состояние не попадает: считаем состояние без неё (F3), а не «неизвестно».
@@ -407,7 +407,7 @@ async function dynamics({store,state,role,extra=null,stagnationLimit=STAGNATION_
  }
  let known=null;
  const prior0=packets.slice(0,upTo).filter(Boolean).filter(p=>!(extra&&p.cycleId===extra.cycleId));
- try{known=K.fold(prior0.concat(extra?[{cycleId:extra.cycleId,knowledge:{knowledgeFormat:K.FORMAT,...extra.delta}}]:[]),state.taskVersions,state.ownerEvidence);}catch(_){try{known=K.fold(prior0,state.taskVersions,state.ownerEvidence);}catch(__){}}
+ try{known=K.fold(prior0.concat(extra?[{cycleId:extra.cycleId,fresh:true,knowledge:{knowledgeFormat:K.FORMAT,...extra.delta}}]:[]),state.taskVersions,state.ownerEvidence);}catch(_){try{known=K.fold(prior0,state.taskVersions,state.ownerEvidence);}catch(__){}}
  const open=known?K.openObligations(known).map(o=>o.id):[];
  const best=known?Object.values(known.claims).filter(c=>c.status==='SUPPORTED'||c.status==='CANDIDATE').map(c=>c.id+' ['+c.status+']'):[];
  // Точка возврата: последний рабочий цикл перед последней сменой стратегии (считается по пакетам, в том числе без rollbackPoint).
