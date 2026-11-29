@@ -216,11 +216,22 @@ function parseDecision(text,{lastCommittedPacket,packets,roles}={}){
 const budgetText=budget=>'использовано вызовов '+budget.usedCalls+' из '+budget.maxCalls+', осталось '+(budget.maxCalls-budget.usedCalls);
 function rowsText(rows,cycleId){return rows.map(r=>'[cycle='+cycleId+' step='+r.step+' model='+r.model+']\n'+r.text).join('\n\n');}
 // Summary for the analyst from the last work cycle: latest-summary = the last step, otherwise every accepted answer.
-function summaryFromAnswers(answers,cycleId,mode,stepCount){
- const rows=mode==='latest-summary'?answers.filter(r=>r.step===stepCount):answers;
- if(!rows.length)throw Error('CIRCLE_ANALYST_NO_SUMMARY');
- return rowsText(rows,cycleId);
+// S7 (A): последний шаг без принятого непустого ответа не обрывает цикл: берутся ответы последнего шага, где они есть, с пометкой «сводка неполная».
+// source: 'last-step' | 'earlier-step' | 'all'; ответ из одних пробелов принятым не считается.
+function summaryInfo(answers,cycleId,mode,stepCount){
+ const ok=answers.filter(r=>typeof r?.text==='string'&&r.text.trim());
+ if(mode!=='latest-summary'){
+  if(!ok.length)throw Error('CIRCLE_ANALYST_NO_SUMMARY');
+  return {text:rowsText(ok,cycleId),source:'all',step:null};
+ }
+ const last=ok.filter(r=>r.step===stepCount);
+ if(last.length)return {text:rowsText(last,cycleId),source:'last-step',step:stepCount};
+ if(!ok.length)throw Error('CIRCLE_ANALYST_NO_SUMMARY');
+ const step=Math.max(...ok.map(r=>r.step)),rows=ok.filter(r=>r.step===step);
+ const note='[СВОДКА НЕПОЛНАЯ: шаг '+stepCount+' (последний) без принятого ответа; ниже — принятые ответы шага '+step+' (модели '+[...new Set(rows.map(r=>r.model))].join(', ')+'); цикл неполный]\n\n';
+ return {text:note+rowsText(rows,cycleId),source:'earlier-step',step};
 }
+const summaryFromAnswers=(answers,cycleId,mode,stepCount)=>summaryInfo(answers,cycleId,mode,stepCount).text;
 
 const answeredModels=r=>{const out=[];for(const step of r?.steps||[])for(const [name,v] of Object.entries(step.outcome||{}))if(v?.ok===true&&typeof v.text==='string'&&v.text.trim())out.push(v.model||name);return out;};
 async function packetReport(store,state,p){if(!p)return null;const events=await store.getEvents(state.researchId,p.runId);return events.find(e=>e.eventId===p.resultEventId)?.payload?.report||null;}
@@ -640,7 +651,7 @@ function createPolicy({registry,models=null,validateSchema=null,estimateCalls=nu
  };
 }
 
-const api=Object.freeze({ownerPartText,ownerBlockText,curTaskVersion,workCost,strategyRulesText,ANALYST_PROMPT,VERIFIER_PROMPT,ACTIONS,COVERS_TASK,standardText,dynamics,buildAnalystTask,buildAnalystSchema,buildVerifierSchema,buildVerifierTask,verificationText,parseVerification,roleOf,cycleOfRef,summaryFromAnswers,budgetText,parseDecision,createPolicy});
+const api=Object.freeze({ownerPartText,ownerBlockText,curTaskVersion,workCost,strategyRulesText,ANALYST_PROMPT,VERIFIER_PROMPT,ACTIONS,COVERS_TASK,standardText,dynamics,buildAnalystTask,buildAnalystSchema,buildVerifierSchema,buildVerifierTask,verificationText,parseVerification,roleOf,cycleOfRef,summaryInfo,summaryFromAnswers,budgetText,parseDecision,createPolicy});
 root.TheCycleCirclePolicy=api;
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 })(typeof window!=='undefined'?window:globalThis);

@@ -243,7 +243,8 @@ function createCircleRunner({bridge,storage=root.chrome?.storage?.local,
         const dyn=await policyApi.dynamics({store,state,role:ref=>roleOfRef(ref),reserveCalls:RESERVE_CALLS,loadPipeline,estimateCalls:probe.estimateCalls,workRef:registry.find(e=>e.role==='work')?.ref});
         const analystModel=(analyst?.schema?.steps||[]).flatMap(st=>st?.models||[]).find(m=>m&&m.enabled!==false&&typeof m.name==='string'&&m.name.trim())?.name;
         const parts={analystModel,dynamics:dyn?dyn.text():'',task:state.task,budget:policyApi.budgetText(state.budget),schema:current,actions:policyApi.ACTIONS,verification,refs:allowedRefs.slice(-40),models,remaining:state.budget.maxCalls-state.budget.usedCalls,latestSummary:contextMode==='latest-summary'};
-        let summary=policyApi.summaryFromAnswers(answers,packet.cycleId,contextMode,report.steps.length);
+        const summaryPart=policyApi.summaryInfo(answers,packet.cycleId,contextMode,report.steps.length);
+        let summary=summaryPart.text;
         // P4: the accumulated knowledge is part of the prompt. Neither the template nor the knowledge is cut silently:
         // the knowledge gets at most 40% of the room (the manifest says what is omitted), the summary the rest and is marked when shortened.
         // A long summary no longer ends in a dead pause (ARCH-001): the full text stays on record and in the references.
@@ -277,7 +278,7 @@ function createCircleRunner({bridge,storage=root.chrome?.storage?.local,
          summary=summary.slice(0,left-120)+mark;
         }
         const task=policyApi.buildAnalystTask({...parts,summary,knowledge})+refusal;
-        await emit("CONTEXT_READY",{cycleId:state.nextCycle,state,contextChars:task.length,context:{role:'analyst',cycleId:packet.cycleId,knowledge:kManifest,summaryTruncated:truncated}});
+        await emit("CONTEXT_READY",{cycleId:state.nextCycle,state,contextChars:task.length,context:{role:'analyst',cycleId:packet.cycleId,knowledge:kManifest,summaryTruncated:truncated,summarySource:summaryPart.source,summaryStep:summaryPart.step}});
         return task;
        }
        // With an analyst, its cycles are not evidence for the work cycle: only finished work cycles (of any strategy) count.

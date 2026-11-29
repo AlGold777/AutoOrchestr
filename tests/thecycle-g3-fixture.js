@@ -17,7 +17,7 @@ const json = (o) => JSON.stringify(o);
 const isAnalyst = (t) => t.includes('Ты управляешь исследованием');
 const isVerifier = (t) => t.includes('Ты независимый проверяющий');
 
-async function fixture({ models = ['GPT'], analystAnswers = [], verifierAnswers = [], workSchema = null, policyOverride = null, noJournal = false, verifierJournalSuffix = '', oldTabs = [], storeWrap = null } = {}) {
+async function fixture({ models = ['GPT'], analystAnswers = [], verifierAnswers = [], workSchema = null, policyOverride = null, noJournal = false, verifierJournalSuffix = '', oldTabs = [], storeWrap = null, workAnswer = null } = {}) {
   const indexedDB = createFakeIndexedDB();
   const store = await createStateStore({ indexedDB });
   const values = new Map(), sent = [], metadata = new Map(), begins = []; let seq = 0, backups = 0, work = 0; const opened = new Map();
@@ -38,7 +38,7 @@ async function fixture({ models = ['GPT'], analystAnswers = [], verifierAnswers 
         let answer;
         if (isAnalyst(text)) answer = analystAnswers.shift();
         else if (isVerifier(text)) answer = verifierAnswers.shift();
-        else answer = 'Work ' + name + ' ' + (++work);
+        else { work++; answer = workAnswer ? workAnswer(name, work, text) : 'Work ' + name + ' ' + work; }
         out[name] = { text: answer, status: 'SUCCESS', answered: true, newTab: !runOpened.has(name) && !oldTabs.includes(name) };
         runOpened.add(name);
       }
