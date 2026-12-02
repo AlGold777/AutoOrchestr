@@ -137,8 +137,7 @@ test('1. sixty work+analyst cycles: one send per batch, budget = sends, summary 
   }
   // context is bounded: the first step of every work cycle after the 2nd and every analyst prompt stay the same size
   const firsts = x.transport.filter((t) => t.role === 'work' && t.nth === 0 && t.cycle >= 3).map((t) => t.text.length);
-  assert.equal(firsts.length, 59); assert.ok(Math.max(...firsts) - Math.min(...firsts) < 40, 'work task is bounded: ' + Math.min(...firsts) + '..' + Math.max(...firsts));
-  assert.ok(Math.max(...firsts) < 4000);
+  assert.equal(firsts.length, 59); assert.ok(Math.max(...firsts) < 20000, 'work task is bounded by the context limit: ' + Math.min(...firsts) + '..' + Math.max(...firsts)); // P7: primary answers share the room with the summary
   const analysts = x.transport.filter((t) => t.role === 'analyst' && t.cycle >= 42).map((t) => t.text.length);
   assert.ok(Math.max(...analysts) - Math.min(...analysts) < 120, 'analyst task is bounded');
   assert.ok(x.transport.find((t) => t.cycle === 119 && t.nth === 0).text.includes('SUMMARY c117'), 'work cycle reads the latest summary');
@@ -164,7 +163,7 @@ test('2. strategy change: valid schema, the next work cycles run by it, stored o
 const proc = [{ id: 'p1', check: 'пересчитать' }, { id: 'p2', check: 'найти контрпример' }];
 const checks = (a = 'PASS', b = 'PASS') => [{ id: 'p1', result: a, evidence: 'e1' }, { id: 'p2', result: b, evidence: 'e2' }];
 const cover = { id: 'COVERS_TASK', result: 'PASS', evidence: 'covers' };
-const verdict = (v) => json({ verdict: v, checks: [...checks(), cover], limitations: [] });
+const verdict = (v) => json({ verdict: v, checks: [...checks()], limitations: [], coverage: { result: 'PASS', evidence: 'covers' } });
 
 // F1: при VERIFY утверждение — кандидат; SUPPORTED выставляется после проверки со ссылкой на цикл verify (3).
 const sup = (claim) => ({ bases: [{ id: 'b2', kind: 'REPRODUCIBLE_CHECK', ref: { cycleId: 3, step: 1, model: 'Claude' }, provenance: { model: 'Claude', role: 'verify' } }], claims: [{ id: 'k1', rev: 2, statement: claim, status: 'SUPPORTED', basisRefs: ['b2'] }] });

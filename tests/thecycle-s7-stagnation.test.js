@@ -9,7 +9,7 @@ const work = { schemaVersion: 1, origin: 'user', run: { policy: 'manual' }, step
 const claim = (n, status = 'CANDIDATE') => ({ claims: [{ id: 'k1', rev: n, statement: 'утверждение ' + n, status, basisRefs: [] }] });
 const cont = (n) => json({ action: 'CONTINUE', reason: 'ещё', refs: [REF], knowledge: claim(n) });
 const verify = (n) => json({ action: 'VERIFY', reason: 'r', refs: [REF], claim: 'утверждение ' + n, procedure: proc, knowledge: claim(n) });
-const insufficient = json({ verdict: 'INSUFFICIENT', checks: [{ id: 'p1', result: 'FAIL', evidence: 'нет' }, { id: 'COVERS_TASK', result: 'FAIL', evidence: 'нет' }], limitations: [] });
+const insufficient = json({ verdict: 'INSUFFICIENT', checks: [{ id: 'p1', result: 'FAIL', evidence: 'нет' }], limitations: [], coverage: { result: 'FAIL', evidence: 'covers' } });
 const run = async (analystAnswers) => {
   const x = await fixture({ models: ['GPT', 'Claude', 'Qwen'], workSchema: work, analystAnswers, verifierAnswers: [insufficient, insufficient] });
   return { x, r: await x.runner.start({ task: 'Solve it', maxCalls: 40 }) };
@@ -45,7 +45,7 @@ test('S7 E: rollbackTo рвёт серию', async () => {
 test('S7 E: подтверждённый результат (SUPPORTED в знаниях) обнуляет серию', async () => {
   const sup = { bases: [{ id: 'b2', kind: 'REPRODUCIBLE_CHECK', ref: { cycleId: 7, step: 1, model: 'Qwen' }, provenance: { model: 'Qwen', role: 'verify' } }],
     claims: [{ id: 'k1', rev: 4, statement: 'утверждение 3', status: 'SUPPORTED', basisRefs: ['b2'] }] };
-  const verified = json({ verdict: 'VERIFIED', checks: [{ id: 'p1', result: 'PASS', evidence: 'e' }, { id: 'COVERS_TASK', result: 'PASS', evidence: 'e' }], limitations: [] });
+  const verified = json({ verdict: 'VERIFIED', checks: [{ id: 'p1', result: 'PASS', evidence: 'e' }], limitations: [], coverage: { result: 'PASS', evidence: 'covers' } });
   const x = await fixture({ models: ['GPT', 'Qwen'], workSchema: work, verifierAnswers: [verified],
     analystAnswers: [cont(1), cont(2), verify(3), json({ action: 'CONTINUE', reason: 'ещё', refs: [REF], knowledge: sup }), cont(5), cont(6), wait] });
   const r = await x.runner.start({ task: 'Solve it', maxCalls: 60 });
@@ -53,7 +53,7 @@ test('S7 E: подтверждённый результат (SUPPORTED в зна
 });
 
 // P7 (2.81.1177): новая независимая проверка — прогресс, повтор того же утверждения — нет.
-const supported = json({ verdict: 'SUPPORTED', checks: [{ id: 'p1', result: 'PASS', evidence: 'пересчитано' }, { id: 'COVERS_TASK', result: 'PASS', evidence: 'покрывает' }], limitations: [] });
+const supported = json({ verdict: 'SUPPORTED', checks: [{ id: 'p1', result: 'PASS', evidence: 'пересчитано' }], limitations: [], coverage: { result: 'PASS', evidence: 'covers' } });
 const runWith = async (analystAnswers, verifierAnswers) => {
   const x = await fixture({ models: ['GPT', 'Claude', 'Qwen'], workSchema: work, analystAnswers, verifierAnswers });
   return x.runner.start({ task: 'Solve it', maxCalls: 40 });

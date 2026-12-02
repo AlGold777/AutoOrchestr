@@ -16,7 +16,7 @@ const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
 const REF = 'cycle=1 step=1 model=GPT';
 const proc = [{ id: 'p1', check: 'пересчитать' }, { id: 'p2', check: 'найти контрпример' }];
 const cover = { id: 'COVERS_TASK', result: 'PASS', evidence: 'covers' };
-const verdict = (evidence = 'e') => json({ verdict: 'VERIFIED', checks: [{ id: 'p1', result: 'PASS', evidence }, { id: 'p2', result: 'PASS', evidence }, cover], limitations: [] });
+const verdict = (evidence = 'e') => json({ verdict: 'VERIFIED', checks: [{ id: 'p1', result: 'PASS', evidence }, { id: 'p2', result: 'PASS', evidence }], limitations: [], coverage: { result: 'PASS', evidence: 'covers' } });
 const work2 = { schemaVersion: 1, origin: 'user', run: { policy: 'manual' }, steps: [{ ref: 'r1', kind: 'round', models: [{ name: 'GPT' }, { name: 'DeepSeek' }] }] };
 const THREE = ['GPT', 'DeepSeek', 'Qwen'];
 const claim = (rev, status = 'CANDIDATE', basis = []) => ({ id: 'k1', rev, statement: 'x=1', status, basisRefs: basis });

@@ -227,7 +227,7 @@ function createCircleRunner({bridge,storage=root.chrome?.storage?.local,
         // Unfinished cycles and earlier analyst attempts (an interrupted one included) are passed over.
         const finished=async(from,roles)=>{for(let n=from;n>=1;n--){
           const p=await store.getPacket(state.researchId,n),role=p?.status==='RECORDED_RESULT'?roleOfRef(p.pipelineRef):null;
-          if(roles.includes(role)&&(role==='verify'?p.decision?.detail?.verificationRecord:await readable(state.researchId,n)))return p;
+          if(roles.includes(role)&&(role==='verify'?p.decision?.detail?.verificationRecord:await readable(state.researchId,n,true)))return p;
          }return null;};
         let source=await finished(state.lastCommittedPacket,['work','verify']),verification;
         if(source&&roleOfRef(source.pipelineRef)==='verify'){
@@ -236,18 +236,18 @@ function createCircleRunner({bridge,storage=root.chrome?.storage?.local,
         }
         if(!source)throw Error('CIRCLE_COMMITTED_PACKET_MISSING');
         const workId=source.cycleId;
-        const {packet,report,answers}=await contextApi.readCycle(store,state.researchId,workId);
+        const {packet,report,answers}=await contextApi.readCycle(store,state.researchId,workId,{partial:true});
         const current=(await loadPipeline(packet.pipelineRef))?.schema||schema;
         const allowedRefs=[];
         for(let n=1;n<=state.lastCommittedPacket;n++){
          const p=await store.getPacket(state.researchId,n);
          if(p?.status!=='RECORDED_RESULT'||roleOfRef(p.pipelineRef)!=='work')continue;
-         try{const c=await contextApi.readCycle(store,state.researchId,n);for(const a of c.answers)allowedRefs.push('cycle='+n+' step='+a.step+' model='+a.model);}catch(_){}
+         try{const c=await contextApi.readCycle(store,state.researchId,n,{partial:true});for(const a of c.answers)allowedRefs.push('cycle='+n+' step='+a.step+' model='+a.model);}catch(_){}
         }
         const dyn=await policyApi.dynamics({store,state,role:ref=>roleOfRef(ref),reserveCalls:RESERVE_CALLS,loadPipeline,estimateCalls:probe.estimateCalls,workRef:registry.find(e=>e.role==='work')?.ref,latestSummary:contextMode==='latest-summary'});
         const analystModel=(analyst?.schema?.steps||[]).flatMap(st=>st?.models||[]).find(m=>m&&m.enabled!==false&&typeof m.name==='string'&&m.name.trim())?.name;
         const parts={analystModel,dynamics:dyn?dyn.text():'',task:state.task,budget:policyApi.budgetText(state.budget),schema:current,actions:dyn?dyn.actions():policyApi.ACTIONS,reserveCalls:RESERVE_CALLS,verification,refs:allowedRefs.slice(-40),models,remaining:state.budget.maxCalls-state.budget.usedCalls,latestSummary:contextMode==='latest-summary'};
-        const summaryPart=policyApi.summaryInfo(answers,packet.cycleId,contextMode,report.steps.length);
+        const summaryPart=policyApi.summaryInfo(answers,packet.cycleId,contextMode,report.steps.length,packet.runId);
         let summary=summaryPart.text;
         // P4: the accumulated knowledge is part of the prompt. Neither the template nor the knowledge is cut silently:
         // the knowledge gets at most 40% of the room (the manifest says what is omitted), the summary the rest and is marked when shortened.

@@ -13,7 +13,7 @@ const REF = 'cycle=1 step=1 model=GPT';
 const proc = [{ id: 'p1', check: 'пересчитать' }, { id: 'p2', check: 'найти контрпример' }];
 const checks = () => [{ id: 'p1', result: 'PASS', evidence: 'e1' }, { id: 'p2', result: 'PASS', evidence: 'e2' }];
 const cover = { id: 'COVERS_TASK', result: 'PASS', evidence: 'covers' };
-const verdict = () => json({ verdict: 'VERIFIED', checks: [...checks(), cover], limitations: [] });
+const verdict = () => json({ verdict: 'VERIFIED', checks: [...checks()], limitations: [], coverage: { result: 'PASS', evidence: 'covers' } });
 const work2 = { schemaVersion: 1, origin: 'user', run: { policy: 'manual' }, steps: [{ ref: 'r1', kind: 'round', models: [{ name: 'GPT' }, { name: 'DeepSeek' }] }] };
 const sup = (claim, model = 'Qwen') => ({ bases: [{ id: 'b2', kind: 'REPRODUCIBLE_CHECK', ref: { cycleId: 3, step: 1, model }, provenance: { model, role: 'verify' } }], claims: [{ id: 'k1', rev: 2, statement: claim, status: 'SUPPORTED', basisRefs: ['b2'] }] });
 const kn = (claim) => ({ claims: [{ id: 'k1', rev: 1, statement: claim, status: 'CANDIDATE', basisRefs: [] }] });
@@ -71,7 +71,7 @@ test('P7 Б: ссылка на шаг-перенос — автор по пер�
 });
 
 test('№1: запись VERIFIED вместе с UNPROVEN невозможна; DIFFERENT_MODEL VERIFIED не понижает', () => {
-  const opt = { procedure: [...proc, { ...COVERS_TASK }] };
+  const opt = { procedure: proc };
   const text = verdict();
   assert.equal(parseVerification(text, { ...opt, independence: 'UNPROVEN' }).verdict, 'INSUFFICIENT');
   assert.equal(parseVerification(text, { ...opt, independence: 'DIFFERENT_MODEL' }).verdict, 'VERIFIED');

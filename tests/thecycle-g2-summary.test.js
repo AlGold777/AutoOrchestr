@@ -19,7 +19,9 @@ test('default mode preserves existing full history handoff',async()=>{
 test('latest-summary loads only latest committed cycle and final step',async()=>{
  const f=fixture();let metadata;const out=await buildTask({...f,mode:'latest-summary',onContext:v=>metadata=v});
  assert.match(out,/Solve task/);assert.match(out,/SUMMARY-3/);assert.match(out,/cycle=3 run=run-3 step=2 model=S/);
- assert.doesNotMatch(out,/RAW-|SUMMARY-1|SUMMARY-2/);assert.deepEqual(f.reads,[3]);assert.equal(metadata.included.length,1);assert.equal(metadata.omittedOlderCycles,2);assert.equal(metadata.included[0].truncated,false);
+ assert.match(out,/DERIVED-UNVERIFIED-SUMMARY/);assert.match(out,/RAW-3/);assert.doesNotMatch(out,/SUMMARY-1|SUMMARY-2/);
+ assert.equal(metadata.included.find(i=>i.role==='derived-summary').truncated,false);assert.equal(metadata.omittedOlderCycles,0);
+ assert.deepEqual(metadata.omitted.filter(o=>o.reason==='derived-summary-of-earlier-cycle').map(o=>o.cycleId),[2,1]);
 });
 test('first cycle passes original task without reading old packets',async()=>{
  const f=fixture();assert.equal(await buildTask({...f,state:{...f.state,nextCycle:1,lastCommittedPacket:null},mode:'latest-summary'}),'Solve task');assert.deepEqual(f.reads,[]);
@@ -27,11 +29,11 @@ test('first cycle passes original task without reading old packets',async()=>{
 test('summary overflow pauses through an error, never truncates or falls back',async()=>{
  await assert.rejects(buildTask({...fixture({large:true}),mode:'latest-summary',maxChars:2000}),/CIRCLE_SUMMARY_CONTEXT_LIMIT/);
 });
-test('missing or ambiguous final summary is rejected',async()=>{
- for(const options of [{badFinal:true},{ambiguous:true}])await assert.rejects(buildTask({...fixture(options),mode:'latest-summary'}),/CIRCLE_SUMMARY_MISSING_OR_AMBIGUOUS/);
+test('missing or ambiguous final summary no longer stops: earlier answers are used, error only without any answer',async()=>{
+ for(const options of [{badFinal:true},{ambiguous:true}]){const out=await buildTask({...fixture(options),mode:'latest-summary'});assert.match(out,/RAW-3/);}
 });
-test('partial pipeline or missing committed cycle is rejected',async()=>{
- await assert.rejects(buildTask({...fixture({partial:true}),mode:'latest-summary'}),/CIRCLE_RESULT_NOT_SETTLED/);
+test('partial pipeline is read and marked PARTIAL; missing committed cycle is rejected',async()=>{
+ assert.match(await buildTask({...fixture({partial:true}),mode:'latest-summary'}),/PARTIAL/);
  const f=fixture();await assert.rejects(buildTask({...f,state:{...f.state,lastCommittedPacket:2},mode:'latest-summary'}),/CIRCLE_CONTEXT_GAP/);
 });
 test('explicit opt-in is stripped from actual task, default remains unchanged',()=>{
@@ -77,7 +79,7 @@ test('runtime wires mode through five simulated cycles, and persists it',async()
  });
  const result=await runner.start({task:'[CIRCLE_CONTEXT: latest-summary]\nSolve task',maxCalls:10});
  assert.equal(tasks.length,5);assert.equal(tasks[0],'Solve task');
- for(let i=1;i<5;i++){assert.match(tasks[i],new RegExp('SUMMARY-'+i));assert.doesNotMatch(tasks[i],/RAW-/);assert.equal((tasks[i].match(/SUMMARY-\d/g)||[]).length,1);}
+ for(let i=1;i<5;i++){assert.match(tasks[i],new RegExp('SUMMARY-'+i));assert.match(tasks[i],new RegExp('RAW-'+i));assert.equal((tasks[i].match(/SUMMARY-\d/g)||[]).length,1);}
  assert.equal(result.configured.contextMode,'latest-summary');assert.equal(result.state.task,'Solve task');assert.equal(packets.size,5);
 });
 test('all-evidence mode in runtime still reports non-empty included history from cycle 2',async()=>{
@@ -136,12 +138,13 @@ test('latest-summary fails on a missing or empty last step',async()=>{
   async getPacket(r,id){return {researchId:r,cycleId:id,runId:'run-1',status:'RECORDED_RESULT',resultEventId:'e'};},
   async getEvents(){return [{eventId:'e',payload:{report:{status:'PIPELINE_COMPLETE',unresolvedBatchIds:[],steps}}}];}}});
  for(const steps of [[{outcome:{A:{ok:true,text:'a'}}},{outcome:{}}],[{outcome:{A:{ok:true,text:'a'}}},{outcome:{S:{ok:true,text:'  '}}}],[{outcome:{A:{ok:true,text:'a'}}},{}]])
-  await assert.rejects(buildTask({...mk(steps),mode:'latest-summary'}),/CIRCLE_SUMMARY_MISSING_OR_AMBIGUOUS|CIRCLE_NO_ACCEPTED_EVIDENCE/);
+  assert.match(await buildTask({...mk(steps),mode:'latest-summary'}),/step=1 model=A/);
+ await assert.rejects(buildTask({...mk([{outcome:{}},{outcome:{S:{ok:true,text:'  '}}}]),mode:'latest-summary'}),/CIRCLE_NO_ACCEPTED_EVIDENCE/);
 });
 test('analyst, verification and partial-recovery cycles stay out of the summary',async()=>{
  const f=fixture();const state={...f.state,nextCycle:5,lastCommittedPacket:4};
  const out=await buildTask({...f,state,mode:'latest-summary',cycles:[1,3]});
- assert.match(out,/SUMMARY-3/);assert.doesNotMatch(out,/SUMMARY-[124]|RAW-/);assert.deepEqual(f.reads,[3]);
+ assert.match(out,/SUMMARY-3/);assert.doesNotMatch(out,/SUMMARY-[124]|RAW-[24]\b|cycle=[24] /);assert.deepEqual(f.reads,[3,1]);
  const all=fixture();const o2=await buildTask({...all,state,mode:'all-evidence',cycles:[1,3]});
  assert.doesNotMatch(o2,/-[24]\b/);assert.deepEqual(all.reads,[3,1]);
 });

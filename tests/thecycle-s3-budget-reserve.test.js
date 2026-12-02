@@ -8,7 +8,7 @@ const policyApi = require('../disput/thecycle/circle-policy.js');
 const REF = 'cycle=1 step=1 model=GPT';
 const proc = [{ id: 'p1', check: 'пересчитать' }, { id: 'p2', check: 'найти контрпример' }];
 const checks = () => [{ id: 'p1', result: 'PASS', evidence: 'e1' }, { id: 'p2', result: 'PASS', evidence: 'e2' }];
-const verdict = () => json({ verdict: 'VERIFIED', checks: [...checks(), { id: 'COVERS_TASK', result: 'PASS', evidence: 'covers' }], limitations: [] });
+const verdict = () => json({ verdict: 'VERIFIED', checks: [...checks()], limitations: [], coverage: { result: 'PASS', evidence: 'covers' } });
 const work2 = { schemaVersion: 1, origin: 'user', run: { policy: 'manual' }, steps: [{ ref: 'r1', kind: 'round', models: [{ name: 'GPT' }, { name: 'DeepSeek' }] }] };
 const cont = () => json({ action: 'CONTINUE', reason: 'ещё', refs: [REF] });
 const kn = (claim) => ({ claims: [{ id: 'k1', rev: 1, statement: claim, status: 'CANDIDATE', basisRefs: [] }] });

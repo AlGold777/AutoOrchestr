@@ -9,8 +9,8 @@ const { parseDecision, parseVerification, COVERS_TASK, VERIFIER_PROMPT } = polic
 const REF = 'cycle=1 step=1 model=GPT';
 const proc = [{ id: 'p1', check: 'пересчитать' }];
 const p1 = { id: 'p1', result: 'PASS', evidence: 'e1' };
-const cover = (result = 'PASS') => ({ id: 'COVERS_TASK', result, evidence: 'охват' });
-const verdict = (v, checks = [p1, cover()], limitations = []) => json({ verdict: v, checks, limitations });
+const cover = (result = 'PASS') => ({ result, evidence: 'охват' });
+const verdict = (v, checks = [p1], limitations = [], coverage = cover()) => json({ verdict: v, checks, limitations, coverage });
 // F1: при VERIFY утверждение — кандидат; SUPPORTED выставляется после проверки со ссылкой на цикл verify (3).
 const sup = (claim) => ({ bases: [{ id: 'b2', kind: 'REPRODUCIBLE_CHECK', ref: { cycleId: 3, step: 1, model: 'Claude' }, provenance: { model: 'Claude', role: 'verify' } }], claims: [{ id: 'k1', rev: 2, statement: claim, status: 'SUPPORTED', basisRefs: ['b2'] }] });
 const kn = (claim) => ({ claims: [{ id: 'k1', rev: 1, statement: claim, status: 'CANDIDATE', basisRefs: [] }] });
@@ -28,32 +28,24 @@ const run = async (analystAnswers, verifierAnswers, { partial = false, ...option
   return { x, r, rec: async () => (await x.store.getPacket(r.researchId, 3)).decision.detail.verificationRecord };
 };
 
-test('R01: the code adds COVERS_TASK to the procedure; the verifier sees it with the original task', async () => {
+test('R01 (P7): procedure is the analyst\'s own; coverage is a separate block, the verifier sees it with the original task', async () => {
   const { x, r, rec } = await run([verify(), completeK], [verdict('VERIFIED')]);
   const sent = x.sent.find((s) => isVerifier(s.text)).text;
   assert.match(sent, /ИСХОДНАЯ ЗАДАЧА:\nSolve the whole task/);
-  assert.ok(sent.includes('COVERS_TASK: ' + COVERS_TASK.check));
-  assert.deepEqual((await rec()).procedure.map((p) => p.id), ['p1', 'COVERS_TASK']);
+  assert.doesNotMatch(sent, /COVERS_TASK/);
+  assert.match(sent, /coverage/);
+  assert.deepEqual((await rec()).procedure.map((p) => p.id), ['p1']);
+  assert.equal((await rec()).coverage, 'PASS');
   assert.equal(r.state.finalStatus, 'VERIFIED_SOLUTION');
 });
 
-test('R01: a narrow claim answered VERIFIED without PASS on COVERS_TASK gives PARTIAL', async () => {
-  for (const checks of [[p1], [p1, cover('FAIL')]]) {
-    const { r, rec } = await run([verify(), complete], [verdict('VERIFIED', checks)], { partial: true });
-    assert.equal((await rec()).verdict, 'INSUFFICIENT');
+test('R01 (P7): coverage FAIL or missing does not change the claim verdict; the final is PARTIAL', async () => {
+  for (const [cov, expected] of [[{ result: 'FAIL', evidence: 'часть' }, 'FAIL'], [undefined, 'NOT_CHECKED']]) {
+    const answer = json({ verdict: 'VERIFIED', checks: [p1], limitations: [], ...(cov ? { coverage: cov } : {}) });
+    const { r, rec } = await run([verify(), complete], [answer], { partial: true });
+    assert.equal((await rec()).verdict, 'VERIFIED');
+    assert.equal((await rec()).coverage, expected);
     assert.equal(r.state.phase, 'COMPLETED'); assert.equal(r.state.finalStatus, 'PARTIAL');
-  }
-});
-
-test('R01: the analyst cannot replace the text of COVERS_TASK; ten own checks still leave room for it', async () => {
-  const own = [{ id: 'COVERS_TASK', check: 'достаточно части' }, ...Array.from({ length: 9 }, (_, i) => ({ id: 'q' + i, check: 'c' }))];
-  const ten = Array.from({ length: 10 }, (_, i) => ({ id: 'q' + i, check: 'c' }));
-  for (const procedure of [own, ten]) {
-    const checks = [...procedure.filter((p) => p.id !== 'COVERS_TASK').map((p) => ({ id: p.id, result: 'PASS', evidence: 'e' })), cover()];
-    const { x, r, rec } = await run([verify(procedure), completeK], [verdict('VERIFIED', checks)]);
-    assert.doesNotMatch(x.sent.find((s) => isVerifier(s.text)).text, /достаточно части/);
-    assert.equal((await rec()).procedure.length, checks.length);
-    assert.equal(r.state.finalStatus, 'VERIFIED_SOLUTION');
   }
 });
 
@@ -81,7 +73,7 @@ test('R02: VERIFIED with limitations is lowered to SUPPORTED; other verdicts sta
   assert.equal(one(p1).verdict, 'VERIFIED');
   assert.equal(one(p1, ['x'], 'INSUFFICIENT').verdict, 'INSUFFICIENT');
   assert.match(VERIFIER_PROMPT, /только существенные ограничения/);
-  const { r } = await run([verify(), complete], [verdict('VERIFIED', [p1, cover()], ['только частный случай'])], { partial: true });
+  const { r } = await run([verify(), complete], [verdict('VERIFIED', [p1], ['только частный случай'])], { partial: true });
   assert.equal(r.state.finalStatus, 'PARTIAL');
 });
 
@@ -92,7 +84,7 @@ test('R03: a CONTRADICTED verdict reaches the next work cycle, whole, and stays 
   const two = { ...work, steps: [...work.steps, { ref: 'r2', kind: 'round', input: 'previous', models: [{ name: 'GPT' }] }] };
   for (const [task, workSchema] of [['Solve the whole task', work], ['[CIRCLE_CONTEXT: latest-summary]\nSolve the whole task', two]]) {
     const evidence = 'контрпример x=2 ' + 'z'.repeat(900);
-    const contradicted = verdict('CONTRADICTED', [{ id: 'p1', result: 'FAIL', evidence }, cover('FAIL')]);
+    const contradicted = verdict('CONTRADICTED', [{ id: 'p1', result: 'FAIL', evidence }], [], cover('FAIL'));
     const x = await fixture({ models: THREE, workSchema, analystAnswers: [verify(), cont, cont, verify(), cont, complete], verifierAnswers: [contradicted, verdict('SUPPORTED')], policyOverride: { ...policyApi, createPolicy: (o) => policyApi.createPolicy({ ...o, stagnationLimit: 100 }) } });
     const r = await closePartial(x.runner, await x.runner.start({ task, maxCalls: 30 }));
     assert.equal(r.state.phase, 'COMPLETED');

@@ -76,6 +76,7 @@
     const basisOk = (list) => Array.isArray(list) && list.every((id) => s.bases[id]);
     const strong = (list, target, claim) => list.some((id) => groundedStrong(s.bases[id], ctx, target, claim));
 
+    const closures = [];
     for (const o of delta.obligations || []) {
       if (!isObj(o) || !str(o.id) || !OBLIGATION_STATUS.includes(o.status)) throw fail('KNOWLEDGE_SHAPE_INVALID', 'obligation');
       const old = s.obligations[o.id];
@@ -86,8 +87,20 @@
       } else if (o.requirementRef !== undefined && o.requirementRef !== old.requirementRef) throw fail('KNOWLEDGE_SHAPE_INVALID', 'requirementRef меняться не может');
       if (o.rev !== (old ? old.rev + 1 : 1)) throw fail('KNOWLEDGE_REV_INVALID', 'obligation ' + o.id);
       const merged = { ...(old || {}), ...copy(o), taskVersion: o.taskVersion || old?.taskVersion || s.taskVersion };
+      // D3: переоткрытое обязательство не хранит прежние основания закрытия.
+      if (o.status === 'OPEN') merged.closeBasisRefs = [];
       if (o.status === 'CLOSED') {
         if (!basisOk(o.closeBasisRefs) || o.closeBasisRefs.length < 1) throw fail('KNOWLEDGE_NO_BASIS', 'закрытие ' + o.id);
+        // D1: закрывает только сильное, не частичное основание, связанное с этим обязательством.
+        for (const bid of o.closeBasisRefs) {
+          const b = s.bases[bid];
+          if (b.partial || !STRONG_KIND.includes(b.kind)) throw fail('KNOWLEDGE_NO_BASIS', 'закрытие ' + o.id + ': основание ' + bid + ' не сильное');
+          if (b.ref.obligationId !== undefined && b.ref.obligationId !== o.id) throw fail('KNOWLEDGE_NO_BASIS', 'закрытие ' + o.id + ': основание ' + bid + ' относится к ' + b.ref.obligationId);
+          if (b.ref.claimId !== undefined && !str(b.ref.claimId)) throw fail('KNOWLEDGE_NO_BASIS', 'закрытие ' + o.id + ': ref.claimId ' + bid);
+          // Одно основание без явной привязки не закрывает несколько обязательств молча.
+          if (b.ref.obligationId === undefined && Object.entries(s.obligations).some(([oid, x]) => oid !== o.id && x.status === 'CLOSED' && (x.closeBasisRefs || []).includes(bid))) throw fail('KNOWLEDGE_NO_BASIS', 'закрытие ' + o.id + ': основание ' + bid + ' уже закрыло другое обязательство');
+        }
+        closures.push(o);
       }
       // Обязательство из исходной постановки модель не снимает: это решение владельца.
       if (o.status === 'WITHDRAWN' && str(merged.requirementRef)) throw fail('KNOWLEDGE_OWNER_ONLY', o.id);
@@ -133,10 +146,44 @@
     }
     // Новая ревизия утверждения делает зависимые подлежащими переоценке (полнота зависимостей не заявляется).
     const flagged = new Set(s.needsReassessment);
-    for (const id of changedClaims) flagged.delete('claim:' + id);
+    // D7: пометку снимает только новая ревизия со свежим основанием этого цикла, а не простая повторная запись.
+    const deltaClaims = new Map((delta.claims || []).map((c) => [c.id, c]));
+    for (const id of changedClaims) if ((deltaClaims.get(id).basisRefs || []).some((b) => s.bases[b].cycleId === cycleId)) flagged.delete('claim:' + id);
     for (const [id, c] of Object.entries(s.claims)) {
       if (changedClaims.includes(id)) continue;
       if ((c.dependsOn || []).some((d) => changedClaims.includes(d.replace(/:\d+$/, '')))) flagged.add('claim:' + id);
+    }
+    // D5/D4: сильные статусы перепроверяются по накопленным основаниям и более поздним вердиктам.
+    for (const [id, c] of Object.entries(s.claims)) {
+      if (!GOOD_VERDICT[c.status]) continue;
+      const opp = c.status === 'SUPPORTED' ? 'REFUTED' : 'SUPPORTED';
+      const probe = { id, rev: null, newRev: c.rev, statement: c.statement };
+      const own = (c.basisRefs || []).filter((b) => s.bases[b]);
+      const good = own.filter((b) => groundedStrong(s.bases[b], ctx, c.status, probe));
+      const lastGood = Math.max(0, ...good.map((b) => s.bases[b].cycleId));
+      const later = own.some((b) => s.bases[b].cycleId > lastGood && groundedStrong(s.bases[b], ctx, opp, probe));
+      // Более поздний противоположный вердикт проверки того же утверждения и текста (запись журнала, а не только основание).
+      const laterVerdict = [...(ctx?.packets?.values() || [])].some((pk) => {
+        const r = pk.cycleId > lastGood && pk.cycleId <= cycleId && VERIFY_REF.test(pk.pipelineRef || '') ? pk.decision?.detail?.verificationRecord : null;
+        const m = r && /^(.+)@(\d+)$/.exec(r.claimRef || '');
+        return !!m && m[1] === id && Number(m[2]) <= c.rev && GOOD_VERDICT[opp].includes(r.verdict) && normStatement(r.claim) === normStatement(c.statement)
+          && ['FRESH_TAB_OTHER_MODEL', 'DIFFERENT_MODEL'].includes(r.independence);
+      });
+      if (!good.length || later || laterVerdict) flagged.add('claim:' + id);
+    }
+    // D2/D4: основание закрытия не годится, если связанное утверждение оспорено/опровергнуто или потеряло сильное основание.
+    const linked = (bid) => Object.values(s.claims).filter((c) => (c.basisRefs || []).includes(bid) || c.id === s.bases[bid]?.ref?.claimId);
+    const usable = (bid) => {
+      const b = s.bases[bid];
+      if (!b || b.partial || !STRONG_KIND.includes(b.kind)) return false;
+      if (b.ref.claimId !== undefined && !s.claims[b.ref.claimId]) return false;
+      return linked(bid).every((c) => c.status !== 'DISPUTED' && c.status !== 'REFUTED');
+    };
+    for (const o of closures) if (!(o.closeBasisRefs || []).every(usable)) throw fail('KNOWLEDGE_NO_BASIS', 'закрытие ' + o.id + ': основание утверждения оспорено или опровергнуто');
+    for (const [id, o] of Object.entries(s.obligations)) {
+      if (o.status !== 'CLOSED') continue;
+      if (closures.some((x) => x.id === id)) flagged.delete('obligation:' + id);
+      else if (!(o.closeBasisRefs || []).length || !o.closeBasisRefs.every((b) => usable(b) && linked(b).every((c) => !flagged.has('claim:' + c.id)))) flagged.add('obligation:' + id);
     }
 
     for (const k of delta.contradictions || []) {

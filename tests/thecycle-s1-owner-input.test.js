@@ -85,7 +85,7 @@ test('новая постановка: версия задачи и state.task �
 test('старая проверка при новой постановке — PARTIAL_COMPLETE-путь: VERIFICATION_MISMATCH, затем новая проверка даёт VERIFIED_SOLUTION', async () => {
   const proc = [{ id: 'p1', check: 'пересчитать' }, { id: 'p2', check: 'найти контрпример' }];
   const cover = { id: 'COVERS_TASK', result: 'PASS', evidence: 'covers' };
-  const verdict = () => json({ verdict: 'VERIFIED', checks: [{ id: 'p1', result: 'PASS', evidence: 'e1' }, { id: 'p2', result: 'PASS', evidence: 'e2' }, cover], limitations: [] });
+  const verdict = () => json({ verdict: 'VERIFIED', checks: [{ id: 'p1', result: 'PASS', evidence: 'e1' }, { id: 'p2', result: 'PASS', evidence: 'e2' }], limitations: [], coverage: { result: 'PASS', evidence: 'covers' } });
   const sup = (cycle, model, rev) => ({ bases: [{ id: 'b' + cycle, kind: 'REPRODUCIBLE_CHECK', ref: { cycleId: cycle, step: 1, model }, provenance: { model, role: 'verify' } }],
     claims: [{ id: 'k1', rev, statement: 'x=1', status: 'SUPPORTED', basisRefs: ['b' + cycle] }] });
   const work = { schemaVersion: 1, origin: 'user', run: { policy: 'manual' }, steps: [{ ref: 'r1', kind: 'round', models: [{ name: 'GPT' }, { name: 'DeepSeek' }] }] };
@@ -108,7 +108,7 @@ test('старая проверка при новой постановке — P
 
 test('цикл проверки, оценённый после смены задачи, — UNPROVEN (отправлено с прежней постановкой)', async () => {
   const proc = [{ id: 'p1', check: 'пересчитать' }];
-  const verdict = json({ verdict: 'VERIFIED', checks: [{ id: 'p1', result: 'PASS', evidence: 'e' }, { id: 'COVERS_TASK', result: 'PASS', evidence: 'c' }], limitations: [] });
+  const verdict = json({ verdict: 'VERIFIED', checks: [{ id: 'p1', result: 'PASS', evidence: 'e' }], limitations: [], coverage: { result: 'PASS', evidence: 'covers' } });
   const wrapped = { ...policyApi, createPolicy: (o) => { const p = policyApi.createPolicy(o);
     return async (a) => { if (/verify/.test(a.packet?.pipelineRef || '')) { a.state.task = 'Другая постановка'; a.state.taskVersions = [{ taskVersion: 2, atCycle: 3 }]; } return p(a); }; } };
   const work = { schemaVersion: 1, origin: 'user', run: { policy: 'manual' }, steps: [{ ref: 'r1', kind: 'round', models: [{ name: 'GPT' }, { name: 'DeepSeek' }] }] };

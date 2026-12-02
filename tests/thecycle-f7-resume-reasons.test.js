@@ -24,7 +24,7 @@ test('F7: повторный запрос аналитика после DECISION
 });
 
 test('F7: повторный запрос проверяющего несёт причины отказа и не теряет независимость', async () => {
-  const good = json({ verdict: 'VERIFIED', checks: [{ id: 'p1', result: 'PASS', evidence: 'e' }, { id: 'COVERS_TASK', result: 'PASS', evidence: 'c' }], limitations: [] });
+  const good = json({ verdict: 'VERIFIED', checks: [{ id: 'p1', result: 'PASS', evidence: 'e' }], limitations: [], coverage: { result: 'PASS', evidence: 'covers' } });
   const x = await fixture({ models: ['GPT', 'DeepSeek', 'Qwen'], workSchema: work2, analystAnswers: [verifyDS, cont], verifierAnswers: ['не JSON', good] });
   const r = await x.runner.start({ task: 'Solve it', maxCalls: 12 });
   assert.equal(r.state.lastDecision.reason, 'DECISION_FORMAT_INVALID');

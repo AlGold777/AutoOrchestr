@@ -164,8 +164,8 @@ const delta1 = { bases: [basis('b1', 1, 'MODEL_ANSWER')],
 
 test('P4: знания накапливаются, видны следующим циклам и пересматриваются с основанием', async () => {
   // F1: ответ участника (даже заявленный как EXPERT_CONFIRMATION) не подтверждён журналом — выше DISPUTED статус не поднимается.
-  const delta2 = { bases: [basis('b2', 3, 'MODEL_ANSWER')],
-    obligations: [{ id: 'o1', rev: 2, status: 'CLOSED', closeBasisRefs: ['b2'] }],
+  const delta2 = { bases: [basis('b2', 3, 'MODEL_ANSWER'), basis('b3', 3, 'EXPERT_CONFIRMATION')],
+    obligations: [{ id: 'o1', rev: 2, status: 'CLOSED', closeBasisRefs: ['b3'] }],
     claims: [{ id: 'k1', rev: 2, statement: 'граница X равна 5', status: 'DISPUTED', basisRefs: ['b2'] }] };
   const x = await fixture({ analystAnswers: [
     json({ action: 'CONTINUE', reason: 'уточнить', refs: [REF], knowledge: delta1 }),
@@ -174,7 +174,7 @@ test('P4: знания накапливаются, видны следующим
   const r = await closePartial(x.runner, await x.runner.start({ task: 'Solve it', maxCalls: 10 }));
   assert.equal(r.state.phase, 'COMPLETED');
   // аналитик видит просьбу о дельте; первый цикл знаний ещё не имеет
-  assert.match(x.prompts[1], /ЗНАНИЯ\. Необязательный ключ knowledge/); assert.match(x.prompts[1], /НАКОПЛЕННЫЕ ЗНАНИЯ:\nпока нет/);
+  assert.match(x.prompts[1], /ЗНАНИЯ\..*Необязательный ключ knowledge/s); assert.match(x.prompts[1], /НАКОПЛЕННЫЕ ЗНАНИЯ:\nпока нет/);
   // рабочий цикл 3 и аналитик цикла 4 получают состояние из цикла 2
   assert.match(x.prompts[2], /Открытые обязательства:\n- o1 r1 \(требование R1\): доказать границу X/);
   assert.match(x.prompts[3], /- o1 r1/); assert.match(x.prompts[3], /k1 r1 \[CANDIDATE\] граница X равна 5/);

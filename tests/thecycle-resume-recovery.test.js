@@ -84,7 +84,7 @@ function harness({ models = ['GPT'], workSchema = null, analyst = [], verifier =
   return x;
 }
 
-const VERIFIED = json({ verdict: 'VERIFIED', checks: [{ id: 'p1', result: 'PASS', evidence: 'e' }, { id: 'COVERS_TASK', result: 'PASS', evidence: 'e' }], limitations: [] });
+const VERIFIED = json({ verdict: 'VERIFIED', checks: [{ id: 'p1', result: 'PASS', evidence: 'e' }], limitations: [], coverage: { result: 'PASS', evidence: 'covers' } });
 const sent = (x) => x.transport.map((t) => t.cycle + ':' + t.role);
 const lockFree = async (x) => assert.equal((await x.store.getOwnership())?.ownerId ?? null, null);
 
