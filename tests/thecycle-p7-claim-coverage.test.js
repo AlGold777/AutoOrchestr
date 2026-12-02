@@ -13,7 +13,7 @@ const answer = (extra = {}, v = 'VERIFIED', checks = [p1]) => json({ verdict: v,
 const work = { schemaVersion: 1, origin: 'user', run: { policy: 'manual' }, steps: [{ ref: 'r1', kind: 'round', models: [{ name: 'GPT' }] }] };
 const claim = 'x=1';
 const kn = { claims: [{ id: 'k1', rev: 1, statement: claim, status: 'CANDIDATE', basisRefs: [] }, { id: 'k2', rev: 1, statement: 'список целиком', status: 'CANDIDATE', basisRefs: [] }] };
-const sup = { bases: [{ id: 'b2', kind: 'REPRODUCIBLE_CHECK', ref: { cycleId: 3, step: 1, model: 'Claude' }, provenance: { model: 'Claude', role: 'verify' } }],
+const sup = { bases: [{ id: 'b2', kind: 'EXPERT_CONFIRMATION', ref: { cycleId: 3, step: 1, model: 'Claude' }, provenance: { model: 'Claude', role: 'verify' } }],
   claims: [{ id: 'k1', rev: 2, statement: claim, status: 'SUPPORTED', basisRefs: ['b2'] }] };
 const verify = json({ action: 'VERIFY', reason: 'r', refs: [REF], claim, procedure: proc, knowledge: kn });
 const complete = json({ action: 'COMPLETE', reason: 'ok', refs: [REF], verifies: 'k1', knowledge: sup });
@@ -68,7 +68,7 @@ test('P7: parseVerification — coverage отдельно от checks и verdict
 test('P7: CONTRADICTED только по проверкам самой процедуры; FAIL покрытия его не даёт', () => {
   const noFail = parseVerification(answer({ coverage: { result: 'FAIL', evidence: 'x' } }, 'CONTRADICTED'), opt);
   assert.equal(noFail.verdict, 'INSUFFICIENT'); assert.match(noFail.downgrades.join(), /CONTRADICTED без проверки FAIL/);
-  const real = parseVerification(answer({ coverage: { result: 'PASS', evidence: 'x' } }, 'CONTRADICTED', [{ id: 'p1', result: 'FAIL', evidence: 'контрпример' }]), opt);
+  const real = parseVerification(answer({ coverage: { result: 'PASS', evidence: 'x' } }, 'CONTRADICTED', [{ id: 'p1', result: 'FAIL', evidence: 'контрпример', counterexample: { input: 'x=2', expected: '4', actual: '3' } }]), opt);
   assert.equal(real.verdict, 'CONTRADICTED');
 });
 
@@ -111,13 +111,13 @@ test('P7: старая запись (COVERS_TASK PASS в checks, без coverage
   assert.equal(old.status, 'RECORDED_RESULT');
 });
 
-test('P7: запись проверки хранит method и scope; старая запись без method читается как TARGETED_AUDIT', async () => {
+test('P7: запись проверки хранит method и scope; старая запись без method читается как UNKNOWN_LEGACY_METHOD', async () => {
   const { rec } = await run(answer({ coverage: { result: 'PASS', evidence: 'всё' } }));
   const r = await rec();
   assert.equal(r.method, 'TARGETED_AUDIT'); assert.equal(r.scope, 'CLAIM');
-  assert.equal(policyApi.methodOf({ verdict: 'VERIFIED' }), 'TARGETED_AUDIT');
+  assert.equal(policyApi.methodOf({ verdict: 'VERIFIED' }), 'UNKNOWN_LEGACY_METHOD');
   assert.equal(policyApi.methodOf({ method: 'INDEPENDENT_REPRODUCTION' }), 'INDEPENDENT_REPRODUCTION');
-  assert.match(verificationText({ verdict: 'VERIFIED', independence: 'X', claim: 'C', checks: [p1], limitations: [] }), /метод: TARGETED_AUDIT/);
+  assert.match(verificationText({ verdict: 'VERIFIED', independence: 'X', claim: 'C', checks: [p1], limitations: [] }), /метод: UNKNOWN_LEGACY_METHOD, область: UNKNOWN/);
 });
 
 test('P7-R1: утверждение, добавленное после оценки полноты, не даёт VERIFIED_SOLUTION', async () => {

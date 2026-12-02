@@ -38,6 +38,18 @@
   const VERIFY_REF = /:verify:c\d+$/;
   // Направление: SUPPORTED подтверждает вердикт VERIFIED/PASS, REFUTED — опровергающий CONTRADICTED/FAIL.
   const GOOD_VERDICT = { SUPPORTED: ['VERIFIED', 'PASS'], REFUTED: ['CONTRADICTED', 'FAIL'] };
+  // P7-R2 (P1): проверка FAIL — контрпример, только если дано непустое counterexample, и ни оно, ни evidence не начинаются с формулы отсутствия подтверждения.
+  const ABSENCE_WORDS = '(не удалось|недостаточно данных|не подтвержд|не выполнен|не могу|нет данных|unable|cannot verify|not verified)';
+  const ABSENCE = new RegExp('^[\\s"\'«(\\[]*' + ABSENCE_WORDS, 'i'); // в начале поля
+  const ABSENCE_ANYWHERE = new RegExp(ABSENCE_WORDS, 'i'); // evidence: формула отсутствия подтверждения не годится в любом месте
+  const sameText = (a, b) => String(a).replace(/\s+/g, ' ').trim().toLowerCase() === String(b).replace(/\s+/g, ' ').trim().toLowerCase();
+  // Структура главная: counterexample = {input, expected, actual}, все три непустые строки. Формулы отсутствия подтверждения — дополнительный запрет.
+  const ceText = (v) => typeof v === 'string' && v.trim() !== '';
+  const isCounterexample = (c) => !!c && c.result === 'FAIL' && isObj(c.counterexample)
+    && ceText(c.counterexample.input) && ceText(c.counterexample.expected) && ceText(c.counterexample.actual)
+    && !sameText(c.counterexample.expected, c.counterexample.actual)
+    && ![c.counterexample.input, c.counterexample.expected, c.counterexample.actual].some((v) => ABSENCE.test(v))
+    && !(typeof c.evidence === 'string' && ABSENCE_ANYWHERE.test(c.evidence));
   // claim = {id, rev} — утверждение до этой дельты (rev может быть null у нового). Основание засчитывается, только если проверялось именно оно.
   function groundedStrong(b, ctx, target, claim) {
     if (!b || b.partial || !STRONG_KIND.includes(b.kind) || !claim) return false;
@@ -52,7 +64,12 @@
     const rec = pk?.decision?.detail?.verificationRecord;
     if (!rec || !VERIFY_REF.test(pk.pipelineRef || '') || !(GOOD_VERDICT[target] || []).includes(rec.verdict)) return false;
     // P7-R1: опровержение — только запись с конкретным контрпримером (FAIL с evidence), а не отсутствие подтверждения.
-    if (target === 'REFUTED' && !(rec.checks || []).some((c) => c && c.result === 'FAIL' && typeof c.evidence === 'string' && c.evidence.trim())) return false;
+    // P7-R2 (P1): FAIL с полем counterexample (входные данные и полученный результат), не формулой отсутствия подтверждения. Старые записи без counterexample REFUTED не обосновывают.
+    // Записанные ранее пакеты (ctx.legacy) читаются по прежнему правилу (FAIL с evidence), чтобы история не падала; переоценка D5 их не засчитывает.
+    if (target === 'REFUTED' && !(rec.checks || []).some((c) => (ctx.legacy ? c && c.result === 'FAIL' && typeof c.evidence === 'string' && c.evidence.trim() : isCounterexample(c)))) return false;
+    // P7-R2 (P4): тип основания определяется источником, а не самоназначением. EXPERT_CONFIRMATION — запись проверки этого утверждения (ниже);
+    // REPRODUCIBLE_CHECK — только запись с методом INDEPENDENT_REPRODUCTION (такого метода пока нет, значит не принимается); TARGETED_AUDIT за него не идёт.
+    if (!ctx.legacy && b.kind === 'REPRODUCIBLE_CHECK' && rec.method !== 'INDEPENDENT_REPRODUCTION') return false;
     // S3 (№1): засчитывается только наблюдаемая независимость (другая модель, новая вкладка или нет); любое иное значение — нет.
     if (!['FRESH_TAB_OTHER_MODEL', 'DIFFERENT_MODEL'].includes(rec.independence)) return false;
     const m = /^(.+)@(\d+)$/.exec(rec.claimRef || '');
@@ -87,6 +104,15 @@
       if (s.bases[b.id]) throw fail('KNOWLEDGE_SHAPE_INVALID', 'повтор basis ' + b.id);
       s.bases[b.id] = { ...copy(b), partial: b.partial === true, cycleId };
     }
+    const resolvable = (b, k) => {
+      if (!b || b.partial || !STRONG_KIND.includes(b.kind)) return false;
+      if (b.kind === 'OWNER_EVIDENCE') return (ctx?.ownerEvidence || []).some((e) => e && typeof e === 'object' && (e.basisId || e.id) === b.id);
+      const pk = ctx?.packets?.get(b.ref.cycleId);
+      const r = pk?.decision?.detail?.verificationRecord;
+      const m = r && /^(.+)@(\d+)$/.exec(r.claimRef || '');
+      return !!r && VERIFY_REF.test(pk.pipelineRef || '') && GOOD_VERDICT.SUPPORTED.includes(r.verdict)
+        && ['FRESH_TAB_OTHER_MODEL', 'DIFFERENT_MODEL'].includes(r.independence) && !!m && k.claimRefs.includes(m[1]);
+    };
     const basisOk = (list) => Array.isArray(list) && list.every((id) => s.bases[id]);
     const strong = (list, target, claim) => list.some((id) => groundedStrong(s.bases[id], ctx, target, claim));
 
@@ -112,10 +138,10 @@
           if (b.ref.obligationId !== undefined && b.ref.obligationId !== o.id) throw fail('KNOWLEDGE_NO_BASIS', 'закрытие ' + o.id + ': основание ' + bid + ' относится к ' + b.ref.obligationId);
           if (b.ref.claimId !== undefined && !str(b.ref.claimId)) throw fail('KNOWLEDGE_NO_BASIS', 'закрытие ' + o.id + ': ref.claimId ' + bid);
           if (b.ref.claimRef !== undefined && !claimLink(b)) throw fail('KNOWLEDGE_NO_BASIS', 'закрытие ' + o.id + ': ref.claimRef ' + bid);
-          // P7-R1 (P4): основание без доказуемой связи (obligationId этого обязательства или утверждение claimId/claimRef) не закрывает.
-          if (b.ref.obligationId !== o.id && !claimLink(b)) throw fail('KNOWLEDGE_NO_BASIS', 'закрытие ' + o.id + ': основание ' + bid + ' не привязано к обязательству или утверждению');
-          // Одно основание без явной привязки не закрывает несколько обязательств молча.
-          if (b.ref.obligationId === undefined && Object.entries(s.obligations).some(([oid, x]) => oid !== o.id && x.status === 'CLOSED' && (x.closeBasisRefs || []).includes(bid))) throw fail('KNOWLEDGE_NO_BASIS', 'закрытие ' + o.id + ': основание ' + bid + ' уже закрыло другое обязательство');
+          // P7-R2 (P4): указание obligationId — не доказательство. Закрывает только основание, привязанное к утверждению (claimId/claimRef),
+          // которое само объявляет covers:[id обязательства] (проверяется ниже, когда утверждения дельты применены).
+          // Записанные ранее пакеты (ctx.legacy) читаются по прежнему правилу: закрытие по obligationId в них загружается.
+          if (!(ctx && ctx.legacy) && !claimLink(b)) throw fail('KNOWLEDGE_NO_BASIS', 'закрытие ' + o.id + ': основание ' + bid + ' не привязано к утверждению (obligationId не доказательство)');
         }
         closures.push(o);
       }
@@ -128,6 +154,7 @@
     const changedClaims = [];
     for (const c of delta.claims || []) {
       if (!isObj(c) || !str(c.id) || !str(c.statement) || !CLAIM_STATUS.includes(c.status) || !refs(c.basisRefs || [])) throw fail('KNOWLEDGE_SHAPE_INVALID', 'claim');
+      if (c.covers !== undefined && !refs(c.covers)) throw fail('KNOWLEDGE_SHAPE_INVALID', 'covers ' + c.id);
       const old = s.claims[c.id];
       if (c.rev !== (old ? old.rev + 1 : 1)) throw fail('KNOWLEDGE_REV_INVALID', 'claim ' + c.id);
       const own = c.basisRefs || [];
@@ -159,6 +186,8 @@
       }
       const union = [...new Set([...(old?.basisRefs || []), ...own])]; // прежнее основание не удаляется
       s.claims[c.id] = { ...(old || {}), ...copy(c), status, basisRefs: union, cycleId };
+      // Ревизия, подкреплённая свежей проверкой в этой дельте: from..at — допустимые ревизии записи проверки. Ревизия без свежей проверки (тот же текст, новые covers) groundRev не обновляет.
+      if (freshStrong && !downgrade) s.claims[c.id].groundRev = { from: old ? old.rev : c.rev, at: c.rev };
       if (downgrade) s.claims[c.id].downgrade = downgrade; else delete s.claims[c.id].downgrade;
       changedClaims.push(c.id);
     }
@@ -172,14 +201,15 @@
       if ((c.dependsOn || []).some((d) => changedClaims.includes(d.replace(/:\d+$/, '')))) flagged.add('claim:' + id);
     }
     // D5/D4: сильные статусы перепроверяются по накопленным основаниям и более поздним вердиктам.
+    const sctx = ctx && ctx.legacy ? { ...ctx, legacy: false } : ctx;
     for (const [id, c] of Object.entries(s.claims)) {
       if (!GOOD_VERDICT[c.status]) continue;
       const opp = c.status === 'SUPPORTED' ? 'REFUTED' : 'SUPPORTED';
       const probe = { id, rev: null, newRev: c.rev, statement: c.statement };
       const own = (c.basisRefs || []).filter((b) => s.bases[b]);
-      const good = own.filter((b) => groundedStrong(s.bases[b], ctx, c.status, probe));
+      const good = own.filter((b) => groundedStrong(s.bases[b], sctx, c.status, probe));
       const lastGood = Math.max(0, ...good.map((b) => s.bases[b].cycleId));
-      const later = own.some((b) => s.bases[b].cycleId > lastGood && groundedStrong(s.bases[b], ctx, opp, probe));
+      const later = own.some((b) => s.bases[b].cycleId > lastGood && groundedStrong(s.bases[b], sctx, opp, probe));
       // Более поздний противоположный вердикт проверки того же утверждения и текста (запись журнала, а не только основание).
       const laterVerdict = [...(ctx?.packets?.values() || [])].some((pk) => {
         const r = pk.cycleId > lastGood && pk.cycleId <= cycleId && VERIFY_REF.test(pk.pipelineRef || '') ? pk.decision?.detail?.verificationRecord : null;
@@ -200,24 +230,31 @@
     }
     // D2/D4: основание закрытия не годится, если связанное утверждение оспорено/опровергнуто или потеряло сильное основание.
     const linked = (bid) => Object.values(s.claims).filter((c) => (c.basisRefs || []).includes(bid) || c.id === s.bases[bid]?.ref?.claimId);
-    const usable = (bid) => {
+    const usable = (bid, oid) => {
       const b = s.bases[bid];
       if (!b || b.partial || !STRONG_KIND.includes(b.kind)) return false;
       if (b.ref.claimId !== undefined && !s.claims[b.ref.claimId]) return false;
-      if (b.ref.obligationId === undefined && !claimLink(b)) return false;
+      const L = !!(ctx && ctx.legacy);
+      if (!L && !claimLink(b)) return false;
+      if (L && b.ref.obligationId === undefined && !claimLink(b)) return false;
       // P7-R1 (P4): привязанное утверждение должно действовать: SUPPORTED, не на пересмотре, ревизия не устарела. CANDIDATE/INSUFFICIENT не подтверждение.
       const link = claimLink(b);
       if (link) {
         const lc = s.claims[link.id];
         if (!lc || lc.status !== 'SUPPORTED' || flagged.has('claim:' + link.id) || (link.rev !== null && lc.rev !== link.rev)) return false;
+        // P7-R2 (P4): утверждение само объявляет, какое обязательство оно закрывает.
+        if (!L && (!Array.isArray(lc.covers) || !lc.covers.includes(oid))) return false;
+        // P7-R2 (P4): тип основания должен подтверждаться источником (запись проверки этого утверждения / запись владельца), а не заявкой аналитика.
+        // Проверка должна относиться именно к действующей ревизии: запись для прежней ревизии новые covers не закрывает.
+        if (!L && (!lc.groundRev || lc.groundRev.at !== lc.rev || !groundedStrong(b, sctx, 'SUPPORTED', { id: lc.id, rev: lc.groundRev.from, newRev: lc.rev, statement: lc.statement }))) return false;
       }
       return linked(bid).every((c) => c.status === 'SUPPORTED');
     };
-    for (const o of closures) if (!(o.closeBasisRefs || []).every(usable)) throw fail('KNOWLEDGE_NO_BASIS', 'закрытие ' + o.id + ': основание утверждения оспорено или опровергнуто');
+    for (const o of closures) if (!(o.closeBasisRefs || []).every((b) => usable(b, o.id))) throw fail('KNOWLEDGE_NO_BASIS', 'закрытие ' + o.id + ': основание утверждения оспорено или опровергнуто');
     for (const [id, o] of Object.entries(s.obligations)) {
       if (o.status !== 'CLOSED') continue;
       if (closures.some((x) => x.id === id)) flagged.delete('obligation:' + id);
-      else if (!(o.closeBasisRefs || []).length || !o.closeBasisRefs.every((b) => usable(b) && linked(b).every((c) => !flagged.has('claim:' + c.id)))) flagged.add('obligation:' + id);
+      else if (!(o.closeBasisRefs || []).length || !o.closeBasisRefs.every((b) => usable(b, id) && linked(b).every((c) => !flagged.has('claim:' + c.id)))) flagged.add('obligation:' + id);
     }
 
     for (const k of delta.contradictions || []) {
@@ -226,6 +263,14 @@
       const old = s.contradictions[k.id];
       if (k.rev !== (old ? old.rev + 1 : 1)) throw fail('KNOWLEDGE_REV_INVALID', 'contradiction ' + k.id);
       if (k.status !== 'OPEN' && (!basisOk(k.basisRefs) || k.basisRefs.length < 1)) throw fail('KNOWLEDGE_NO_BASIS', 'противоречие ' + k.id);
+      if (!(ctx && ctx.legacy)) {
+        // P7-R2 (P6): ACCEPTED_LIMIT — принятие неразрешённого противоречия — только по записи владельца (ownerEvidence), относящейся именно к этому противоречию
+        // (привязка по id противоречия или по одному из его утверждений) и содержащей его вывод (text); запись по другому вопросу не годится.
+        if (k.status === 'ACCEPTED_LIMIT' && !k.basisRefs.some((bid) => s.bases[bid].kind === 'OWNER_EVIDENCE' && (ctx?.ownerEvidence || []).some((e) => e && typeof e === 'object' && (e.basisId || e.id) === bid
+          && (e.contradictionId === k.id || k.claimRefs.includes(e.claimId)) && typeof e.text === 'string' && e.text.trim()))) throw fail('KNOWLEDGE_NO_BASIS', 'ACCEPTED_LIMIT ' + k.id + ' без записи решения владельца по этому противоречию');
+        // RESOLVED — основание проверяемо: запись проверки VERIFIED одного из утверждений противоречия (достаточная независимость) либо запись владельца; ответ или сводка модели не годятся.
+        if (k.status === 'RESOLVED' && !k.basisRefs.some((bid) => resolvable(s.bases[bid], k))) throw fail('KNOWLEDGE_NO_BASIS', 'RESOLVED ' + k.id + ': основание не проверяемо (нужна запись проверки или запись владельца)');
+      }
       s.contradictions[k.id] = { ...(old || {}), ...copy(k) };
     }
     for (const m of delta.methods || []) {
@@ -279,7 +324,7 @@
     let vi = 0;
     for (const p of ordered) {
       while (vi < versions.length && versions[vi].atCycle <= p.cycleId) state = applyTaskVersion(state, versions[vi++].taskVersion);
-      if (p.knowledge !== undefined && p.knowledge !== null) state = applyDelta(state, p.fresh ? p.knowledge : legacyMethods(p.knowledge), p.cycleId, ctx);
+      if (p.knowledge !== undefined && p.knowledge !== null) state = applyDelta(state, p.fresh ? p.knowledge : legacyMethods(p.knowledge), p.cycleId, p.fresh ? ctx : { ...ctx, legacy: true });
     }
     while (vi < versions.length) state = applyTaskVersion(state, versions[vi++].taskVersion);
     return state;
@@ -287,6 +332,7 @@
 
   // Открытые требования и частичные данные — то, что не должно пропасть из контекста.
   const openObligations = (s) => Object.values(s.obligations).filter((o) => o.status === 'OPEN');
+  const openContradictions = (s) => Object.values(s.contradictions).filter((c) => c.status === 'OPEN');
   // P7-R1 (P4): то, что требует переоценки (закрытое обязательство с пометкой не закрыто); снятые обязательства не в счёт.
   const pendingReassessment = (s) => (s.needsReassessment || []).filter((k) => (k.startsWith('claim:') ? !!s.claims[k.slice(6)] : !!s.obligations[k.slice(11)] && s.obligations[k.slice(11)].status !== 'WITHDRAWN'));
   const partialBases = (s) => Object.values(s.bases).filter((b) => b.partial);
@@ -471,7 +517,7 @@
     && p.unverifiedParts.every((u) => isObj(u) && Object.keys(u).every((k) => ['kind', 'id', 'rev', 'status', 'text'].includes(k)) && u.text.length <= PUB_CAP && ['claim', 'obligation'].includes(u.kind) && typeof u.id === 'string' && Number.isSafeInteger(u.rev) && typeof u.text === 'string' && (u.kind === 'obligation' || typeof u.status === 'string'))
     && (p.level === undefined || LEVEL_ORDER.includes(p.level)) && (p.method === undefined || typeof p.method === 'string');
 
-  const api = Object.freeze({ FORMAT, OWNER_INPUT_MAX, PROCEDURE_MAX, STANDARDS, DEFAULT_STANDARD_KEY, INDEPENDENCE_ORDER, LEVEL_ORDER, independenceRank, levelRank, standardByKey, standardOf, isStandard, normStatement, textHash, currentTaskVersion, lastOwnerResult, claimStands, entryOf, composePartial, isPublication, normalizeOwnerInput, KnowledgeError, refusalId, applyDelta, applyTaskVersion, fold, emptyState, openObligations, pendingReassessment, partialBases, load, projection });
+  const api = Object.freeze({ openContradictions, FORMAT, OWNER_INPUT_MAX, PROCEDURE_MAX, STANDARDS, DEFAULT_STANDARD_KEY, INDEPENDENCE_ORDER, LEVEL_ORDER, independenceRank, levelRank, standardByKey, standardOf, isStandard, normStatement, isCounterexample, textHash, currentTaskVersion, lastOwnerResult, claimStands, entryOf, composePartial, isPublication, normalizeOwnerInput, KnowledgeError, refusalId, applyDelta, applyTaskVersion, fold, emptyState, openObligations, pendingReassessment, partialBases, load, projection });
   root.TheCycleKnowledge = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

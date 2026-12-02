@@ -129,7 +129,7 @@ test('reload after a recorded answer and before the report: the recorded step is
 });
 
 // F1: при VERIFY утверждение — кандидат; SUPPORTED выставляется после проверки со ссылкой на цикл verify (3).
-const sup = (claim) => ({ bases: [{ id: 'b2', kind: 'REPRODUCIBLE_CHECK', ref: { cycleId: 3, step: 1, model: 'Claude' }, provenance: { model: 'Claude', role: 'verify' } }], claims: [{ id: 'k1', rev: 2, statement: claim, status: 'SUPPORTED', basisRefs: ['b2'] }] });
+const sup = (claim) => ({ bases: [{ id: 'b2', kind: 'EXPERT_CONFIRMATION', ref: { cycleId: 3, step: 1, model: 'Claude' }, provenance: { model: 'Claude', role: 'verify' } }], claims: [{ id: 'k1', rev: 2, statement: claim, status: 'SUPPORTED', basisRefs: ['b2'] }] });
 const kn = (claim) => ({ claims: [{ id: 'k1', rev: 1, statement: claim, status: 'CANDIDATE', basisRefs: [] }] });
 test('a verified solution survives an analyst cycle interrupted by Stop', async () => {
   let asked = 0;

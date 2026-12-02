@@ -259,9 +259,14 @@
             task = await resolveTask({ state, store, pipeline, resumeCycle });
             if (!str(task) || task.length > maxPromptChars) throw fail('CONTEXT_INVALID');
           } catch (error) {
-            const next = await store.decide(fence, { expectedVersion: state.stateVersion, action: 'PAUSE', reason: 'CONTEXT_UNAVAILABLE' });
+            // P7-R2 (P6): a divergent primary answer that did not fit into the context: the pause carries references to the source evidence.
+            const conflict = error?.code === 'CONFLICT_OUT_OF_CONTEXT' && Array.isArray(error.refs);
+            const reason = conflict ? 'CONFLICT_OUT_OF_CONTEXT' : 'CONTEXT_UNAVAILABLE';
+            const next = await store.decide(fence, conflict
+              ? { expectedVersion: state.stateVersion, action: 'PAUSE', reason, detail: { errors: error.refs } }
+              : { expectedVersion: state.stateVersion, action: 'PAUSE', reason });
             await releaseIfSettled(next);
-            return result(next, 'PAUSED', { reason: 'CONTEXT_UNAVAILABLE', error: String(error?.message || error) });
+            return result(next, 'PAUSED', { reason, error: String(error?.message || error), ...(conflict ? { errors: error.refs } : {}) });
           }
         }
         const cycleId = state.nextCycle;

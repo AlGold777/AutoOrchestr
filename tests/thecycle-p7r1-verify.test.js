@@ -23,7 +23,7 @@ test('P1: пустой FAIL (без evidence) не даёт CONTRADICTED', () =>
   assert.match(r.downgrades.join(), /FAIL без evidence/);
 });
 test('P1: конкретный контрпример даёт CONTRADICTED', () => {
-  const r = parseVerification(ans('CONTRADICTED', [{ id: 'p1', result: 'FAIL', evidence: 'при n=4 равенство неверно: 16≠15' }]), opt);
+  const r = parseVerification(ans('CONTRADICTED', [{ id: 'p1', result: 'FAIL', evidence: 'при n=4 равенство неверно: 16≠15', counterexample: { input: 'x=2', expected: '4', actual: '3' } }]), opt);
   assert.equal(r.verdict, 'CONTRADICTED');
 });
 test('P1: инструкция проверяющему — FAIL только прямое опровержение; нет данных / не выполнено = INSUFFICIENT', () => {
@@ -36,7 +36,7 @@ test('P1: проверка не выполнена — INSUFFICIENT не пре�
   // Проверяющий вернул CONTRADICTED с пустым FAIL: запись INSUFFICIENT, а дельта REFUTED отвергается (основание слабое).
   const kn = { claims: [{ id: 'k1', rev: 1, statement: 'x=1', status: 'CANDIDATE', basisRefs: [] }] };
   const verify = json({ action: 'VERIFY', reason: 'r', refs: [REF], claim: 'x=1', procedure: proc, knowledge: kn });
-  const refute = json({ action: 'CONTINUE', reason: 'r', refs: [REF], knowledge: { bases: [{ id: 'b3', kind: 'REPRODUCIBLE_CHECK', ref: { cycleId: 3, step: 1, model: 'Claude' }, provenance: { model: 'Claude', role: 'verify' } }], claims: [{ id: 'k1', rev: 2, statement: 'x=1', status: 'REFUTED', basisRefs: ['b3'] }] } });
+  const refute = json({ action: 'CONTINUE', reason: 'r', refs: [REF], knowledge: { bases: [{ id: 'b3', kind: 'EXPERT_CONFIRMATION', ref: { cycleId: 3, step: 1, model: 'Claude' }, provenance: { model: 'Claude', role: 'verify' } }], claims: [{ id: 'k1', rev: 2, statement: 'x=1', status: 'REFUTED', basisRefs: ['b3'] }] } });
   const x = await fixture({ models: MODELS, workSchema: work, analystAnswers: [verify, refute, refute], verifierAnswers: [ans('CONTRADICTED', [{ id: 'p1', result: 'FAIL', evidence: '' }], COV)] });
   const r = await x.runner.start({ task: 'T', maxCalls: 20 });
   const rec = (await x.store.getPacket(r.researchId, 3)).decision.detail.verificationRecord;
@@ -74,16 +74,17 @@ test('P3: проверяющий получает версию задачи, р�
   const sent = x.sent.find((s) => isVerifier(s.text)).text;
   assert.match(sent, /ВЕСЬ НАБОР РЕЗУЛЬТАТОВ РЕШЕНИЯ/);
   assert.match(sent, /версия задачи: 1/);
-  assert.match(sent, /k1@1: x=1/);
-  assert.match(sent, /k2@1: список целиком/);
-  assert.match(sent, /o1: доказать границу/);
+  assert.match(sent, /k1@1 \[CANDIDATE\]: x=1/);
+  assert.match(sent, /k2@1 \[CANDIDATE\]: список целиком/);
+  assert.match(sent, /o1 \[OPEN\]: доказать границу/);
   const rec = (await x.store.getPacket(r.researchId, 3)).decision.detail.verificationRecord;
   assert.equal(rec.coverageSet.taskVersion, 1);
   assert.deepEqual(rec.coverageSet.claims.map((c) => c.id), ['k1', 'k2']);
-  assert.deepEqual(rec.coverageSet.obligations, ['o1']);
+  assert.deepEqual(rec.coverageSet.obligations.map((o) => [o.id, o.status, o.rev]), [['o1', 'OPEN', 1]]);
+  assert.deepEqual(rec.coverageSet.claims.map((c) => c.status), ['CANDIDATE', 'CANDIDATE']);
 });
 test('P3: запись без привязки полноты к набору результатов (coverageSet) — fail-closed: VERIFIED_SOLUTION не присваивается', async () => {
-  const sup = { bases: [{ id: 'b2', kind: 'REPRODUCIBLE_CHECK', ref: { cycleId: 3, step: 1, model: 'Claude' }, provenance: { model: 'Claude', role: 'verify' } }], claims: [{ id: 'k1', rev: 2, statement: 'x=1', status: 'SUPPORTED', basisRefs: ['b2'] }] };
+  const sup = { bases: [{ id: 'b2', kind: 'EXPERT_CONFIRMATION', ref: { cycleId: 3, step: 1, model: 'Claude' }, provenance: { model: 'Claude', role: 'verify' } }], claims: [{ id: 'k1', rev: 2, statement: 'x=1', status: 'SUPPORTED', basisRefs: ['b2'] }] };
   const complete = json({ action: 'COMPLETE', reason: 'ok', refs: [REF], verifies: 'k1', knowledge: sup });
   const strip = (store) => {
     const out = {};
@@ -102,7 +103,7 @@ test('P3: запись без привязки полноты к набору р
   assert.notEqual(r.state.finalStatus, 'VERIFIED_SOLUTION');
 });
 test('P3: полнота, выданная для набора без проверяемого утверждения, VERIFIED_SOLUTION не даёт', async () => {
-  const sup = { bases: [{ id: 'b2', kind: 'REPRODUCIBLE_CHECK', ref: { cycleId: 3, step: 1, model: 'Claude' }, provenance: { model: 'Claude', role: 'verify' } }], claims: [{ id: 'k1', rev: 2, statement: 'x=1', status: 'SUPPORTED', basisRefs: ['b2'] }] };
+  const sup = { bases: [{ id: 'b2', kind: 'EXPERT_CONFIRMATION', ref: { cycleId: 3, step: 1, model: 'Claude' }, provenance: { model: 'Claude', role: 'verify' } }], claims: [{ id: 'k1', rev: 2, statement: 'x=1', status: 'SUPPORTED', basisRefs: ['b2'] }] };
   const complete = json({ action: 'COMPLETE', reason: 'ok', refs: [REF], verifies: 'k1', knowledge: sup });
   const wrap = (store) => {
     const out = {};
@@ -134,11 +135,14 @@ test('P5: composePartial — проверенное, SUPPORTED непровер�
 test('P5: в живом цикле публикация включает все проверенные утверждения; REFUTED — отдельно', async () => {
   const claims0 = ['x=1', 'y=2', 'z=3'].map((t, i) => ({ id: 'k' + (i + 1), rev: 1, statement: t, status: 'CANDIDATE', basisRefs: [] }));
   const v = (claim, knowledge) => json({ action: 'VERIFY', reason: 'r', refs: [REF], claim, procedure: proc, ...(knowledge ? { knowledge } : {}) });
-  const base = (id, c) => ({ id, kind: 'REPRODUCIBLE_CHECK', ref: { cycleId: c, step: 1, model: 'Claude' }, provenance: { model: 'Claude', role: 'verify' } });
-  const complete = json({ action: 'COMPLETE', reason: 'ok', refs: [REF], verifies: 'k2', knowledge: { bases: [base('b5', 5), base('b7', 7), base('b3', 3)],
-    claims: [{ id: 'k1', rev: 2, statement: 'x=1', status: 'SUPPORTED', basisRefs: ['b5'] }, { id: 'k2', rev: 2, statement: 'y=2', status: 'SUPPORTED', basisRefs: ['b7'] }, { id: 'k3', rev: 2, statement: 'z=3', status: 'REFUTED', basisRefs: ['b3'] }] } });
-  const x = await fixture({ models: MODELS, workSchema: work, analystAnswers: [v('z=3', { claims: claims0 }), v('x=1'), v('y=2'), complete],
-    verifierAnswers: [ans('CONTRADICTED', [{ id: 'p1', result: 'FAIL', evidence: 'контрпример z=4' }], COV), ans('VERIFIED', [PASS], COV), ans('VERIFIED', [PASS], COV)] });
+  const base = (id, c) => ({ id, kind: 'EXPERT_CONFIRMATION', ref: { cycleId: c, step: 1, model: 'Claude' }, provenance: { model: 'Claude', role: 'verify' } });
+  // P7-R2 (P3): статусы утверждений определяются до последней оценки полноты: каждое решение вносится в дельте сразу после своей проверки.
+  const complete = json({ action: 'COMPLETE', reason: 'ok', refs: [REF], verifies: 'k2', knowledge: { bases: [base('b7', 7)],
+    claims: [{ id: 'k2', rev: 2, statement: 'y=2', status: 'SUPPORTED', basisRefs: ['b7'] }] } });
+  const x = await fixture({ models: MODELS, workSchema: work, analystAnswers: [v('z=3', { claims: claims0 }),
+    v('x=1', { bases: [base('b3', 3)], claims: [{ id: 'k3', rev: 2, statement: 'z=3', status: 'REFUTED', basisRefs: ['b3'] }] }),
+    v('y=2', { bases: [base('b5', 5)], claims: [{ id: 'k1', rev: 2, statement: 'x=1', status: 'SUPPORTED', basisRefs: ['b5'] }] }), complete],
+    verifierAnswers: [ans('CONTRADICTED', [{ id: 'p1', result: 'FAIL', evidence: 'контрпример z=4', counterexample: { input: 'x=2', expected: '4', actual: '3' } }], COV), ans('VERIFIED', [PASS], COV), ans('VERIFIED', [PASS], COV)] });
   const r = await x.runner.start({ task: 'Solve', maxCalls: 40 });
   assert.equal(r.state.finalStatus, 'VERIFIED_SOLUTION');
   const pub = r.state.finalPublication;
@@ -154,7 +158,16 @@ test('P7: запись проверки ссылается на журнал о�
   const r = await x.runner.start({ task: 'Solve', maxCalls: 20 });
   const p = await x.store.getPacket(r.researchId, 3);
   const rec = p.decision.detail.verificationRecord;
-  assert.deepEqual(rec.requestSource, { runId: p.runId, event: 'DISPATCH_PROMPT', cycleId: 3 });
+  const rs = rec.requestSource;
+  assert.deepEqual(Object.keys(rs).sort(), ['cycleId', 'event', 'eventId', 'model', 'procedureVersion', 'runId', 'sha256']);
+  assert.equal(rs.runId, p.runId); assert.equal(rs.event, 'DISPATCH_PROMPT'); assert.equal(rs.cycleId, 3);
+  // P7-R2: eventId конкретного события отправки, модель и sha256 точного запроса
+  const ev = (await x.store.getEvents(r.researchId, p.runId)).find((e) => e.eventId === rs.eventId);
+  assert.ok(ev && ev.payload.type === 'DISPATCH_PROMPT');
+  assert.equal(rs.model, 'Claude');
+  const sentText = typeof ev.payload.prompts === 'string' ? ev.payload.prompts : ev.payload.prompts[rs.model];
+  assert.equal(rs.sha256, require('crypto').createHash('sha256').update(sentText, 'utf8').digest('hex'));
+  assert.equal(rs.procedureVersion, require('../disput/thecycle/circle-policy.js').VERIFIER_PROCEDURE_VERSION);
   assert.equal(rec.method, 'TARGETED_AUDIT');
   assert.equal(rec.scope, 'CLAIM');
   assert.equal(buildVerifierTask({ task: 'T', claim: 'C', procedure: proc }).includes('INDEPENDENT_REPRODUCTION'), false);

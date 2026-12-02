@@ -43,7 +43,7 @@ test('S7 E: rollbackTo рвёт серию', async () => {
 });
 
 test('S7 E: подтверждённый результат (SUPPORTED в знаниях) обнуляет серию', async () => {
-  const sup = { bases: [{ id: 'b2', kind: 'REPRODUCIBLE_CHECK', ref: { cycleId: 7, step: 1, model: 'Qwen' }, provenance: { model: 'Qwen', role: 'verify' } }],
+  const sup = { bases: [{ id: 'b2', kind: 'EXPERT_CONFIRMATION', ref: { cycleId: 7, step: 1, model: 'Qwen' }, provenance: { model: 'Qwen', role: 'verify' } }],
     claims: [{ id: 'k1', rev: 4, statement: 'утверждение 3', status: 'SUPPORTED', basisRefs: ['b2'] }] };
   const verified = json({ verdict: 'VERIFIED', checks: [{ id: 'p1', result: 'PASS', evidence: 'e' }], limitations: [], coverage: { result: 'PASS', evidence: 'covers' } });
   const x = await fixture({ models: ['GPT', 'Qwen'], workSchema: work, verifierAnswers: [verified],

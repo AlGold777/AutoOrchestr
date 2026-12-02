@@ -86,7 +86,7 @@ test('старая проверка при новой постановке — P
   const proc = [{ id: 'p1', check: 'пересчитать' }, { id: 'p2', check: 'найти контрпример' }];
   const cover = { id: 'COVERS_TASK', result: 'PASS', evidence: 'covers' };
   const verdict = () => json({ verdict: 'VERIFIED', checks: [{ id: 'p1', result: 'PASS', evidence: 'e1' }, { id: 'p2', result: 'PASS', evidence: 'e2' }], limitations: [], coverage: { result: 'PASS', evidence: 'covers' } });
-  const sup = (cycle, model, rev) => ({ bases: [{ id: 'b' + cycle, kind: 'REPRODUCIBLE_CHECK', ref: { cycleId: cycle, step: 1, model }, provenance: { model, role: 'verify' } }],
+  const sup = (cycle, model, rev) => ({ bases: [{ id: 'b' + cycle, kind: 'EXPERT_CONFIRMATION', ref: { cycleId: cycle, step: 1, model }, provenance: { model, role: 'verify' } }],
     claims: [{ id: 'k1', rev, statement: 'x=1', status: 'SUPPORTED', basisRefs: ['b' + cycle] }] });
   const work = { schemaVersion: 1, origin: 'user', run: { policy: 'manual' }, steps: [{ ref: 'r1', kind: 'round', models: [{ name: 'GPT' }, { name: 'DeepSeek' }] }] };
   const x = await fixture({ models: ['GPT', 'DeepSeek', 'Qwen', 'Grok'], workSchema: work, verifierAnswers: [verdict(), verdict()], analystAnswers: [
@@ -204,7 +204,7 @@ test('CHANGE_STRATEGY: длинный ввод владельца сокраща
   };
   const run = async (ownerText) => {
     const x = await fixture({ models: ['GPT'], analystAnswers: [wait({ claimRef: 'k1@1' }), mk(5000)] });
-    const r = await x.runner.start({ task: 'Solve it', maxCalls: 20, maxPromptChars: 16800 });
+    const r = await x.runner.start({ task: 'Solve it', maxCalls: 20, maxPromptChars: 17900 });
     return x.runner.resume(r.researchId, { ownerInput: { text: ownerText } });
   };
   const small = await run('да');

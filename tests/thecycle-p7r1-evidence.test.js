@@ -8,41 +8,41 @@ const context = require('../disput/thecycle/circle-context.js');
 const { fixture, json } = require('./thecycle-g3-fixture.js');
 
 const basis = (id, cycle, kind, ref = {}, extra = {}) => ({ id, kind, ref: { cycleId: cycle, runId: 'r' + cycle, eventId: 'e', ...ref }, provenance: { model: 'M', role: 'work' }, ...extra });
-const rec = (cycleId, knowledge, verdict, claimRef, claim) => ({ cycleId, pipelineRef: 'p:verify:c' + (cycleId - 1), decision: { detail: { verificationRecord: { verdict, claimRef, independence: 'DIFFERENT_MODEL', claim } } }, knowledge });
+const rec = (cycleId, knowledge, verdict, claimRef, claim) => ({ fresh: true, cycleId, pipelineRef: 'p:verify:c' + (cycleId - 1), decision: { detail: { verificationRecord: { verdict, claimRef, independence: 'DIFFERENT_MODEL', claim } } }, knowledge });
 const code = (fn) => { try { fn(); } catch (e) { return e.code; } return null; };
 const T = 'A верно';
 const o1 = { id: 'o1', rev: 1, requirementRef: 'R1', status: 'OPEN' };
 const close = (rev, refs) => ({ id: 'o1', rev, status: 'CLOSED', closeBasisRefs: refs });
 const fold = (...p) => K.fold(p);
 // k1 SUPPORTED по проверке, o1 открыто.
-const c1 = () => rec(1, { bases: [basis('b1', 1, 'REPRODUCIBLE_CHECK', { claimId: 'k1' })], obligations: [o1],
-  claims: [{ id: 'k1', rev: 1, statement: T, status: 'SUPPORTED', basisRefs: ['b1'] }] }, 'VERIFIED', 'k1@1', T);
+const c1 = () => rec(1, { bases: [basis('b1', 1, 'EXPERT_CONFIRMATION', { claimId: 'k1' })], obligations: [o1],
+  claims: [{ id: 'k1', rev: 1, statement: T, status: 'SUPPORTED', basisRefs: ['b1'], covers: ['o1'] }] }, 'VERIFIED', 'k1@1', T);
 const cand = (statement = T) => ({ cycleId: 1, knowledge: { bases: [basis('bm', 1, 'MODEL_ANSWER')], obligations: [o1], claims: [{ id: 'k1', rev: 1, statement, status: 'CANDIDATE', basisRefs: ['bm'] }] } });
 
 // ---------- P4 ----------
 test('P4: закрытие сильным основанием без привязки к обязательству или утверждению отклонено', () => {
-  const free = { cycleId: 2, knowledge: { bases: [basis('b2', 2, 'EXPERT_CONFIRMATION')], obligations: [close(2, ['b2'])] } };
+  const free = rec(2, { bases: [basis('b2', 2, 'EXPERT_CONFIRMATION')], obligations: [close(2, ['b2'])] }, 'VERIFIED', 'k1@1', T);
   assert.equal(code(() => fold(c1(), free)), 'KNOWLEDGE_NO_BASIS');
-  const linked = { cycleId: 2, knowledge: { bases: [basis('b2', 2, 'EXPERT_CONFIRMATION', { obligationId: 'o1' })], obligations: [close(2, ['b2'])] } };
+  const linked = rec(2, { bases: [basis('b2', 2, 'EXPERT_CONFIRMATION', { claimId: 'k1' })], obligations: [close(2, ['b2'])] }, 'VERIFIED', 'k1@1', T);
   assert.equal(fold(c1(), linked).obligations.o1.status, 'CLOSED');
 });
 
 test('P4: основание, привязанное к утверждению CANDIDATE или INSUFFICIENT, обязательство не закрывает', () => {
-  const byClaim = { cycleId: 2, knowledge: { bases: [basis('b2', 2, 'EXPERT_CONFIRMATION', { claimId: 'k1' })], obligations: [close(2, ['b2'])] } };
+  const byClaim = rec(2, { bases: [basis('b2', 2, 'EXPERT_CONFIRMATION', { claimId: 'k1' })], obligations: [close(2, ['b2'])] }, 'VERIFIED', 'k1@1', T);
   assert.equal(code(() => fold(cand(), byClaim)), 'KNOWLEDGE_NO_BASIS');
   const insufficient = { cycleId: 2, knowledge: { bases: [basis('bi', 2, 'MODEL_ANSWER')], claims: [{ id: 'k1', rev: 2, statement: T, status: 'INSUFFICIENT', basisRefs: ['bi'] }] } };
-  const late = { cycleId: 3, knowledge: { bases: [basis('b3', 3, 'EXPERT_CONFIRMATION', { claimId: 'k1' })], obligations: [close(2, ['b3'])] } };
+  const late = rec(3, { bases: [basis('b3', 3, 'EXPERT_CONFIRMATION', { claimId: 'k1' })], obligations: [close(2, ['b3'])] }, 'VERIFIED', 'k1@1', T);
   assert.equal(fold(cand(), insufficient).claims.k1.status, 'INSUFFICIENT');
   assert.equal(code(() => fold(cand(), insufficient, late)), 'KNOWLEDGE_NO_BASIS');
   // подтверждённое утверждение закрывает
-  const ok = { cycleId: 2, knowledge: { bases: [basis('b2', 2, 'EXPERT_CONFIRMATION', { claimId: 'k1' })], obligations: [close(2, ['b2'])] } };
+  const ok = rec(2, { bases: [basis('b2', 2, 'EXPERT_CONFIRMATION', { claimId: 'k1' })], obligations: [close(2, ['b2'])] }, 'VERIFIED', 'k1@1', T);
   assert.equal(fold(c1(), ok).obligations.o1.status, 'CLOSED');
 });
 
 test('P4: основание на устаревшую ревизию утверждения (claimRef) не годится', () => {
-  const r2 = rec(3, { bases: [basis('b5', 3, 'REPRODUCIBLE_CHECK')], claims: [{ id: 'k1', rev: 2, statement: T, status: 'SUPPORTED', basisRefs: ['b5'] }] }, 'VERIFIED', 'k1@2', T);
-  const stale = { cycleId: 4, knowledge: { bases: [basis('b6', 4, 'EXPERT_CONFIRMATION', { claimRef: 'k1@1' })], obligations: [close(2, ['b6'])] } };
-  const fresh = { cycleId: 4, knowledge: { bases: [basis('b6', 4, 'EXPERT_CONFIRMATION', { claimRef: 'k1@2' })], obligations: [close(2, ['b6'])] } };
+  const r2 = rec(3, { bases: [basis('b5', 3, 'EXPERT_CONFIRMATION')], claims: [{ id: 'k1', rev: 2, statement: T, status: 'SUPPORTED', basisRefs: ['b5'] }] }, 'VERIFIED', 'k1@2', T);
+  const stale = rec(4, { bases: [basis('b6', 4, 'EXPERT_CONFIRMATION', { claimRef: 'k1@1' })], obligations: [close(2, ['b6'])] }, 'VERIFIED', 'k1@1', T);
+  const fresh = rec(4, { bases: [basis('b6', 4, 'EXPERT_CONFIRMATION', { claimRef: 'k1@2' })], obligations: [close(2, ['b6'])] }, 'VERIFIED', 'k1@2', T);
   assert.equal(code(() => fold(c1(), { cycleId: 2, knowledge: {} }, r2, stale)), 'KNOWLEDGE_NO_BASIS');
   assert.equal(fold(c1(), { cycleId: 2, knowledge: {} }, r2, fresh).obligations.o1.status, 'CLOSED');
 });
@@ -69,7 +69,7 @@ test('P4: изменение A переоценивает всю цепочку 
 });
 
 test('P4: закрытое обязательство с needsReassessment не считается закрытым (pendingReassessment)', () => {
-  const closeP = { cycleId: 2, knowledge: { bases: [basis('b2', 2, 'EXPERT_CONFIRMATION', { claimId: 'k1' })], obligations: [close(2, ['b2'])] } };
+  const closeP = rec(2, { bases: [basis('b2', 2, 'EXPERT_CONFIRMATION', { claimId: 'k1' })], obligations: [close(2, ['b2'])] }, 'VERIFIED', 'k1@1', T);
   const s = fold(c1(), closeP, rec(3, {}, 'CONTRADICTED', 'k1@1', T));
   assert.equal(s.obligations.o1.status, 'CLOSED');
   assert.deepEqual(K.pendingReassessment(s), ['claim:k1', 'obligation:o1']);

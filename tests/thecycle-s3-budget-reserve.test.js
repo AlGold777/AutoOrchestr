@@ -12,7 +12,7 @@ const verdict = () => json({ verdict: 'VERIFIED', checks: [...checks()], limitat
 const work2 = { schemaVersion: 1, origin: 'user', run: { policy: 'manual' }, steps: [{ ref: 'r1', kind: 'round', models: [{ name: 'GPT' }, { name: 'DeepSeek' }] }] };
 const cont = () => json({ action: 'CONTINUE', reason: 'ещё', refs: [REF] });
 const kn = (claim) => ({ claims: [{ id: 'k1', rev: 1, statement: claim, status: 'CANDIDATE', basisRefs: [] }] });
-const sup = (claim) => ({ bases: [{ id: 'b2', kind: 'REPRODUCIBLE_CHECK', ref: { cycleId: 3, step: 1, model: 'Qwen' }, provenance: { model: 'Qwen', role: 'verify' } }], claims: [{ id: 'k1', rev: 2, statement: claim, status: 'SUPPORTED', basisRefs: ['b2'] }] });
+const sup = (claim) => ({ bases: [{ id: 'b2', kind: 'EXPERT_CONFIRMATION', ref: { cycleId: 3, step: 1, model: 'Qwen' }, provenance: { model: 'Qwen', role: 'verify' } }], claims: [{ id: 'k1', rev: 2, statement: claim, status: 'SUPPORTED', basisRefs: ['b2'] }] });
 const two = (answers) => fixture({ models: ['GPT', 'DeepSeek'], workSchema: work2, analystAnswers: answers });
 
 // Два участника: цикл = 2 вызова, аналитик 1, резерв 2. CONTINUE принимается при остатке не меньше 5.

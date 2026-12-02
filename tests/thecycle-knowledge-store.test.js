@@ -23,7 +23,7 @@ async function cycle1() {
   await store.commitPacket(tok, { expectedVersion: s.stateVersion, runId: 'r:1' });
   return { store, tok };
 }
-const delta = { bases: [{ id: 'b1', kind: 'REPRODUCIBLE_CHECK', ref: { cycleId: 1 }, provenance: { model: 'GPT', role: 'work' } }],
+const delta = { bases: [{ id: 'b1', kind: 'EXPERT_CONFIRMATION', ref: { cycleId: 1 }, provenance: { model: 'GPT', role: 'work' } }],
   claims: [{ id: 'k1', rev: 1, statement: 'A', status: 'SUPPORTED', basisRefs: ['b1'] }] };
 
 test('решение записывает допустимую дельту в пакет', async () => {

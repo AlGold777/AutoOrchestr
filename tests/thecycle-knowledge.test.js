@@ -6,14 +6,14 @@ const K = require('../disput/thecycle/knowledge.js');
 const basis = (id, cycle, kind = 'MODEL_ANSWER', extra = {}) => ({ id, kind, ref: { cycleId: cycle, runId: 'r' + cycle, eventId: 'e' }, provenance: { model: 'M', role: 'work' }, ...extra });
 const pk = (cycleId, knowledge) => ({ cycleId, knowledge });
 // Пакет цикла роли verify с записью вердикта: только на такие циклы может ссылаться сильное основание (F1).
-const pkv = (cycleId, knowledge, verdict = 'VERIFIED', claimRef = 'k1@1', independence = 'FRESH_TAB_OTHER_MODEL') => ({ cycleId, pipelineRef: 'p:verify:c' + (cycleId - 1), decision: { detail: { verificationRecord: { verdict, claimRef, independence, claim: knowledge?.claims?.[0]?.statement, checks: [{ id: 'p1', result: verdict === 'CONTRADICTED' ? 'FAIL' : 'PASS', evidence: 'контрпример' }] } } }, knowledge });
+const pkv = (cycleId, knowledge, verdict = 'VERIFIED', claimRef = 'k1@1', independence = 'FRESH_TAB_OTHER_MODEL') => ({ fresh: true, cycleId, pipelineRef: 'p:verify:c' + (cycleId - 1), decision: { detail: { verificationRecord: { verdict, claimRef, independence, claim: knowledge?.claims?.[0]?.statement || 'A верно', checks: [{ id: 'p1', result: verdict === 'CONTRADICTED' ? 'FAIL' : 'PASS', evidence: 'контрпример', ...(verdict === 'CONTRADICTED' ? { counterexample: { input: '1', expected: 'A', actual: 'B' } } : {}) }] } } }, knowledge });
 const code = (fn) => { try { fn(); } catch (e) { return e.code; } return null; };
 
 const c1 = pkv(1, {
   knowledgeFormat: 1,
-  bases: [basis('b1', 1, 'REPRODUCIBLE_CHECK')],
+  bases: [basis('b1', 1, 'EXPERT_CONFIRMATION')],
   obligations: [{ id: 'o1', rev: 1, requirementRef: 'R1', status: 'OPEN' }],
-  claims: [{ id: 'k1', rev: 1, statement: 'A верно', status: 'SUPPORTED', basisRefs: ['b1'] }]
+  claims: [{ id: 'k1', rev: 1, statement: 'A верно', status: 'SUPPORTED', basisRefs: ['b1'], covers: ['o1'] }]
 });
 
 test('старое исследование без knowledge читается как пустое состояние', () => {
@@ -38,7 +38,7 @@ test('ложное опровержение ответом модели даёт
 });
 
 test('реальное опровержение (воспроизводимая проверка) принимается', () => {
-  const real = pkv(2, { bases: [basis('b2', 2, 'REPRODUCIBLE_CHECK')], claims: [{ id: 'k1', rev: 2, statement: 'A верно', status: 'REFUTED', basisRefs: ['b2'] }] }, 'CONTRADICTED');
+  const real = pkv(2, { bases: [basis('b2', 2, 'EXPERT_CONFIRMATION')], claims: [{ id: 'k1', rev: 2, statement: 'A верно', status: 'REFUTED', basisRefs: ['b2'] }] }, 'CONTRADICTED');
   assert.equal(K.fold([c1, real]).claims.k1.status, 'REFUTED');
 });
 
@@ -51,8 +51,14 @@ test('открытое обязательство не исчезает; зак�
   assert.equal(K.openObligations(K.fold([c1, pk(2, {}), pk(3, {})])).length, 1);
   assert.equal(code(() => K.fold([c1, pk(2, { obligations: [{ id: 'o1', rev: 2, status: 'CLOSED', closeBasisRefs: [] }] })])), 'KNOWLEDGE_NO_BASIS');
   assert.equal(code(() => K.fold([c1, pk(2, { obligations: [{ id: 'o1', rev: 2, status: 'WITHDRAWN', reason: 'лишнее' }] })])), 'KNOWLEDGE_OWNER_ONLY');
-  const closed = pk(2, { bases: [basis('b2', 2, 'EXPERT_CONFIRMATION', { ref: { cycleId: 2, obligationId: 'o1' } })], obligations: [{ id: 'o1', rev: 2, status: 'CLOSED', closeBasisRefs: ['b2'] }] });
+  const closed = pkv(2, { bases: [basis('b2', 2, 'EXPERT_CONFIRMATION', { ref: { cycleId: 2, claimId: 'k1' } })], obligations: [{ id: 'o1', rev: 2, status: 'CLOSED', closeBasisRefs: ['b2'] }] });
   assert.equal(K.openObligations(K.fold([c1, closed])).length, 0);
+  // P7-R2 (P4): то же основание без записи проверки этого утверждения обязательство не закрывает.
+  const noRecord = pk(2, closed.knowledge);
+  assert.equal(code(() => K.fold([c1, { ...noRecord, fresh: true }])), 'KNOWLEDGE_NO_BASIS');
+  // Записанный ранее пакет (не fresh) с закрытием по одному obligationId загружается: правила привязки действуют только для нового решения.
+  const old = pk(2, { bases: [basis('b2', 2, 'EXPERT_CONFIRMATION', { ref: { cycleId: 2, obligationId: 'o1' } })], obligations: [{ id: 'o1', rev: 2, status: 'CLOSED', closeBasisRefs: ['b2'] }] });
+  assert.equal(K.openObligations(K.fold([c1, old])).length, 0);
 });
 
 test('производное обязательство требует происхождение; модель может снять только своё производное', () => {
@@ -80,7 +86,7 @@ test('висящие ссылки, ревизии и будущие циклы �
 
 test('новая ревизия утверждения помечает зависимые; смена версии задачи помечает, но не стирает', () => {
   const dep = pk(2, { claims: [{ id: 'k2', rev: 1, statement: 'B из A', status: 'CANDIDATE', basisRefs: [], dependsOn: ['k1:1'] }] });
-  const rev = pkv(3, { bases: [basis('b3', 3, 'REPRODUCIBLE_CHECK')], claims: [{ id: 'k1', rev: 2, statement: 'A верно при X', status: 'SUPPORTED', basisRefs: ['b3'] }] });
+  const rev = pkv(3, { bases: [basis('b3', 3, 'EXPERT_CONFIRMATION')], claims: [{ id: 'k1', rev: 2, statement: 'A верно при X', status: 'SUPPORTED', basisRefs: ['b3'] }] });
   const s = K.fold([c1, dep, rev]);
   assert.deepEqual(s.needsReassessment, ['claim:k2']);
   const v = K.fold([c1, dep], [{ taskVersion: 2, atCycle: 2 }]);
@@ -108,10 +114,10 @@ test('F1: заявленный kind не делает основание сил�
   assert.equal(code(() => K.fold([c1, own], [], [{ basisId: 'b2', claimId: 'k1', claimRev: 1, claim: 'другой текст' }])), 'KNOWLEDGE_WEAK_BASIS');
   assert.equal(K.fold([c1, own], [], [{ basisId: 'b2', claimId: 'k1', claimRev: 1, claim: 'A верно', result: 'FAIL' }]).claims.k1.status, 'REFUTED'); // запись владельца
   // ссылка на цикл verify с неподходящим вердиктом не годится
-  const insufficient = pkv(2, { bases: [basis('b2', 2, 'REPRODUCIBLE_CHECK')], claims: [{ id: 'k1', rev: 2, statement: 'A верно', status: 'REFUTED', basisRefs: ['b2'] }] }, 'INSUFFICIENT');
+  const insufficient = pkv(2, { bases: [basis('b2', 2, 'EXPERT_CONFIRMATION')], claims: [{ id: 'k1', rev: 2, statement: 'A верно', status: 'REFUTED', basisRefs: ['b2'] }] }, 'INSUFFICIENT');
   assert.equal(code(() => K.fold([c1, insufficient])), 'KNOWLEDGE_WEAK_BASIS');
   // ссылка на цикл не-verify (работа/аналитик) не годится, даже если вердикт у чужого пакета есть
-  const work = { cycleId: 2, pipelineRef: 'p:work', decision: { detail: { verificationRecord: { verdict: 'VERIFIED' } } }, knowledge: { bases: [basis('b2', 2, 'REPRODUCIBLE_CHECK')], claims: [{ id: 'k1', rev: 2, statement: 'A верно', status: 'REFUTED', basisRefs: ['b2'] }] } };
+  const work = { cycleId: 2, pipelineRef: 'p:work', decision: { detail: { verificationRecord: { verdict: 'VERIFIED' } } }, knowledge: { bases: [basis('b2', 2, 'EXPERT_CONFIRMATION')], claims: [{ id: 'k1', rev: 2, statement: 'A верно', status: 'REFUTED', basisRefs: ['b2'] }] } };
   assert.equal(code(() => K.fold([c1, work])), 'KNOWLEDGE_WEAK_BASIS');
 });
 
@@ -122,7 +128,7 @@ test('F2: изменённый текст без свежего подтверж
   // пробельные отличия текстом не считаются
   assert.equal(K.fold([c1, pk(2, { claims: [{ id: 'k1', rev: 2, statement: 'A  верно ', status: 'SUPPORTED', basisRefs: [] }] })]).claims.k1.status, 'SUPPORTED');
   // со свежим подтверждённым основанием статус сохраняется
-  const fresh = pkv(2, { bases: [basis('b2', 2, 'REPRODUCIBLE_CHECK')], claims: [{ id: 'k1', rev: 2, statement: 'новое', status: 'SUPPORTED', basisRefs: ['b2'] }] });
+  const fresh = pkv(2, { bases: [basis('b2', 2, 'EXPERT_CONFIRMATION')], claims: [{ id: 'k1', rev: 2, statement: 'новое', status: 'SUPPORTED', basisRefs: ['b2'] }] });
   assert.equal(K.fold([c1, fresh]).claims.k1.status, 'SUPPORTED');
 });
 
@@ -143,7 +149,7 @@ test('F9: длинный текст режется с меткой и счита
 });
 
 test('F1+: основание привязано к утверждению, направлению и независимости', () => {
-  const bs = (st) => ({ bases: [basis('b2', 2, 'REPRODUCIBLE_CHECK')], claims: [{ id: 'k1', rev: 2, statement: 'A верно', status: st, basisRefs: ['b2'] }] });
+  const bs = (st) => ({ bases: [basis('b2', 2, 'EXPERT_CONFIRMATION')], claims: [{ id: 'k1', rev: 2, statement: 'A верно', status: st, basisRefs: ['b2'] }] });
   // проверка другого утверждения не обосновывает это
   assert.equal(code(() => K.fold([c1, pkv(2, bs('REFUTED'), 'CONTRADICTED', 'k2@1')])), 'KNOWLEDGE_WEAK_BASIS');
   // подтверждающий вердикт не годится для REFUTED, опровергающий — для SUPPORTED
@@ -159,7 +165,7 @@ test('F1+: основание привязано к утверждению, на
 
 test('F1++: основание не засчитывается, если текст утверждения сменили после проверки', () => {
   const c0 = pk(1, { claims: [{ id: 'k1', rev: 1, statement: 'A верно', status: 'CANDIDATE', basisRefs: [] }] });
-  const v = (statement) => pkv(2, { bases: [basis('b2', 2, 'REPRODUCIBLE_CHECK')], claims: [{ id: 'k1', rev: 2, statement, status: 'SUPPORTED', basisRefs: ['b2'] }] });
+  const v = (statement) => pkv(2, { bases: [basis('b2', 2, 'EXPERT_CONFIRMATION')], claims: [{ id: 'k1', rev: 2, statement, status: 'SUPPORTED', basisRefs: ['b2'] }] });
   const withClaim = (p, claim) => { p.decision.detail.verificationRecord.claim = claim; return p; };
   // проверен «A верно», а статус ставится под «СОВСЕМ ДРУГОЕ верно»
   const s1 = K.fold([c0, withClaim(v('СОВСЕМ ДРУГОЕ верно'), 'A верно')]).claims.k1;
@@ -171,7 +177,7 @@ test('F1++: основание не засчитывается, если тек�
 // S3 (№1, №9): засчитывается запись проверки с наблюдаемой независимостью (новая вкладка или нет); число оснований статус не меняет.
 test('S3: DIFFERENT_MODEL засчитывается, UNPROVEN нет; два основания одной модели не поднимают статус выше одного', () => {
   const c0 = pk(1, { claims: [{ id: 'k1', rev: 1, statement: 'A верно', status: 'CANDIDATE', basisRefs: [] }] });
-  const one = (st) => ({ bases: [basis('b2', 2, 'REPRODUCIBLE_CHECK')], claims: [{ id: 'k1', rev: 2, statement: 'A верно', status: st, basisRefs: ['b2'] }] });
+  const one = (st) => ({ bases: [basis('b2', 2, 'EXPERT_CONFIRMATION')], claims: [{ id: 'k1', rev: 2, statement: 'A верно', status: st, basisRefs: ['b2'] }] });
   assert.equal(K.fold([c0, pkv(2, one('SUPPORTED'), 'VERIFIED', 'k1@1', 'DIFFERENT_MODEL')]).claims.k1.status, 'SUPPORTED');
   assert.equal(code(() => K.fold([c0, pkv(2, one('SUPPORTED'), 'VERIFIED', 'k1@1', 'UNPROVEN')])), 'KNOWLEDGE_WEAK_BASIS');
   // два слабых основания одной модели (ответы модели) без действующей записи проверки статус SUPPORTED не дают, как и одно
@@ -179,6 +185,6 @@ test('S3: DIFFERENT_MODEL засчитывается, UNPROVEN нет; два о
   assert.equal(code(() => K.fold([c0, pk(2, twoWeak)])), 'KNOWLEDGE_WEAK_BASIS');
   assert.equal(code(() => K.fold([c0, pk(2, { ...twoWeak, bases: [twoWeak.bases[0]], claims: [{ ...twoWeak.claims[0], basisRefs: ['b2'] }] })])), 'KNOWLEDGE_WEAK_BASIS');
   // одна действующая запись проверки достаточна; добавление второго основания той же модели ничего не меняет
-  const withExtra = { bases: [basis('b2', 2, 'REPRODUCIBLE_CHECK'), basis('b3', 2)], claims: [{ id: 'k1', rev: 2, statement: 'A верно', status: 'SUPPORTED', basisRefs: ['b2', 'b3'] }] };
+  const withExtra = { bases: [basis('b2', 2, 'EXPERT_CONFIRMATION'), basis('b3', 2)], claims: [{ id: 'k1', rev: 2, statement: 'A верно', status: 'SUPPORTED', basisRefs: ['b2', 'b3'] }] };
   assert.equal(K.fold([c0, pkv(2, withExtra, 'VERIFIED')]).claims.k1.status, 'SUPPORTED');
 });

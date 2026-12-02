@@ -8,7 +8,7 @@ const REF = 'cycle=1 step=1 model=GPT';
 const proc = [{ id: 'p1', check: 'пересчитать' }, { id: 'p2', check: 'найти контрпример' }];
 const verify = json({ action: 'VERIFY', reason: 'SECRET-ANALYST-REASON', refs: [REF], claim: 'x=1', procedure: proc });
 const complete = json({ action: 'COMPLETE', reason: 'ok', refs: [REF] });
-const checks = (r1 = 'PASS', r2 = 'PASS') => [{ id: 'p1', result: r1, evidence: 'e1' }, { id: 'p2', result: r2, evidence: 'e2' }];
+const checks = (r1 = 'PASS', r2 = 'PASS') => [{ id: 'p1', result: r1, evidence: 'e1', ...(r1 === 'FAIL' ? { counterexample: { input: 'x=2', expected: '4', actual: '3' } } : {}) }, { id: 'p2', result: r2, evidence: 'e2', ...(r2 === 'FAIL' ? { counterexample: { input: 'x=2', expected: '4', actual: '3' } } : {}) }];
 // A live verifier also answers the check the code adds to every procedure.
 const cover = { id: 'COVERS_TASK', result: 'PASS', evidence: 'covers' };
 const verdict = (v, c = checks(), extra = {}) => json({ verdict: v, checks: [...c], limitations: [], coverage: { result: 'PASS', evidence: 'covers' }, ...extra });
@@ -16,7 +16,7 @@ const TWO = ['GPT', 'Claude'];
 
 const work2 = { schemaVersion: 1, origin: 'user', run: { policy: 'manual' }, steps: [{ ref: 'r1', kind: 'round', models: [{ name: 'GPT' }, { name: 'DeepSeek' }] }] };
 // F1: SUPPORTED выставляется только по циклу verify (3): при VERIFY утверждение — кандидат, после проверки аналитик ссылается на цикл проверки.
-const sup = (claim) => ({ bases: [{ id: 'b2', kind: 'REPRODUCIBLE_CHECK', ref: { cycleId: 3, step: 1, model: 'Qwen' }, provenance: { model: 'Qwen', role: 'verify' } }], claims: [{ id: 'k1', rev: 2, statement: claim, status: 'SUPPORTED', basisRefs: ['b2'] }] });
+const sup = (claim) => ({ bases: [{ id: 'b2', kind: 'EXPERT_CONFIRMATION', ref: { cycleId: 3, step: 1, model: 'Qwen' }, provenance: { model: 'Qwen', role: 'verify' } }], claims: [{ id: 'k1', rev: 2, statement: claim, status: 'SUPPORTED', basisRefs: ['b2'] }] });
 const kn = (claim) => ({ claims: [{ id: 'k1', rev: 1, statement: claim, status: 'CANDIDATE', basisRefs: [] }] });
 const verifyDS = json({ action: 'VERIFY', reason: 'SECRET-ANALYST-REASON', refs: ['cycle=1 step=1 model=DeepSeek'], claim: 'x=1', procedure: proc, knowledge: kn('x=1') });
 const completeK = json({ action: 'COMPLETE', reason: 'ok', refs: [REF], verifies: 'k1', knowledge: sup('x=1') });
@@ -52,7 +52,7 @@ test('P7: no third model, but the verifier is not the author of the claim: the c
 test('verifier prompt larger than 0.8 of maxPromptChars pauses before sending', async () => {
   const big = json({ action: 'VERIFY', reason: 'r', refs: [REF], claim: 'x'.repeat(2000), procedure: Array.from({ length: 10 }, (_, i) => ({ id: 'p' + i, check: 'y'.repeat(600) })) });
   const x = await fixture({ models: TWO, analystAnswers: [big], verifierAnswers: [verdict('VERIFIED')] });
-  const r = await x.runner.start({ task: 'Solve it', maxCalls: 12, maxPromptChars: 10000 });
+  const r = await x.runner.start({ task: 'Solve it', maxCalls: 12, maxPromptChars: 13000 });
   assert.equal(r.state.phase, 'PAUSED'); assert.equal(r.state.lastDecision.reason, 'VERIFY_PROMPT_TOO_LARGE');
   assert.equal(x.sent.filter((s) => isVerifier(s.text)).length, 0);
 });
@@ -118,7 +118,7 @@ test('budget must cover the check plus the analyst after it, before anything is 
 });
 
 // P6: проверка привязана к утверждению реестра; финал, не совпадающий с проверенным, не получает VERIFIED_SOLUTION.
-const bas = (id, cycleId) => ({ id, kind: 'REPRODUCIBLE_CHECK', ref: { cycleId, step: 1, model: 'Qwen' }, provenance: { model: 'Qwen', role: 'verify' } });
+const bas = (id, cycleId) => ({ id, kind: 'EXPERT_CONFIRMATION', ref: { cycleId, step: 1, model: 'Qwen' }, provenance: { model: 'Qwen', role: 'verify' } });
 const k1 = kn('x=1');
 const verifyK = json({ action: 'VERIFY', reason: 'r', refs: ['cycle=1 step=1 model=DeepSeek'], claim: 'x=1', procedure: proc, knowledge: k1 });
 const p6 = (analystAnswers) => fixture({ models: ['GPT', 'DeepSeek', 'Qwen'], workSchema: work2, analystAnswers, verifierAnswers: [verdict('VERIFIED')] });

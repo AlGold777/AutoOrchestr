@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const api = require('../disput/thecycle/circle-policy.js');
 const procedure = [{ id: 'p1', check: 'a' }, { id: 'p2', check: 'b' }];
-const ans = (verdict, r1, r2) => JSON.stringify({ verdict, checks: [{ id: 'p1', result: r1, evidence: 'e' }, { id: 'p2', result: r2, evidence: 'e' }], limitations: [] });
+const ans = (verdict, r1, r2) => JSON.stringify({ verdict, checks: [{ id: 'p1', result: r1, evidence: 'e', ...(r1 === 'FAIL' ? { counterexample: { input: 'x=2', expected: '4', actual: '3' } } : {}) }, { id: 'p2', result: r2, evidence: 'e', ...(r2 === 'FAIL' ? { counterexample: { input: 'x=2', expected: '4', actual: '3' } } : {}) }], limitations: [] });
 const run = (v, a, b) => api.parseVerification(ans(v, a, b), { procedure, independence: 'DIFFERENT_MODEL' });
 
 test('SUPPORTED без PASS -> INSUFFICIENT с пометкой', () => {

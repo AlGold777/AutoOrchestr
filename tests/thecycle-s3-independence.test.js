@@ -15,7 +15,7 @@ const checks = () => [{ id: 'p1', result: 'PASS', evidence: 'e1' }, { id: 'p2', 
 const cover = { id: 'COVERS_TASK', result: 'PASS', evidence: 'covers' };
 const verdict = () => json({ verdict: 'VERIFIED', checks: [...checks()], limitations: [], coverage: { result: 'PASS', evidence: 'covers' } });
 const work2 = { schemaVersion: 1, origin: 'user', run: { policy: 'manual' }, steps: [{ ref: 'r1', kind: 'round', models: [{ name: 'GPT' }, { name: 'DeepSeek' }] }] };
-const sup = (claim, model = 'Qwen') => ({ bases: [{ id: 'b2', kind: 'REPRODUCIBLE_CHECK', ref: { cycleId: 3, step: 1, model }, provenance: { model, role: 'verify' } }], claims: [{ id: 'k1', rev: 2, statement: claim, status: 'SUPPORTED', basisRefs: ['b2'] }] });
+const sup = (claim, model = 'Qwen') => ({ bases: [{ id: 'b2', kind: 'EXPERT_CONFIRMATION', ref: { cycleId: 3, step: 1, model }, provenance: { model, role: 'verify' } }], claims: [{ id: 'k1', rev: 2, statement: claim, status: 'SUPPORTED', basisRefs: ['b2'] }] });
 const kn = (claim) => ({ claims: [{ id: 'k1', rev: 1, statement: claim, status: 'CANDIDATE', basisRefs: [] }] });
 const verifyDS = json({ action: 'VERIFY', reason: 'r', refs: ['cycle=1 step=1 model=DeepSeek'], claim: 'x=1', procedure: proc, knowledge: kn('x=1') });
 const completeK = (refs = [REF]) => json({ action: 'COMPLETE', reason: 'ok', refs, verifies: 'k1', knowledge: sup('x=1') });

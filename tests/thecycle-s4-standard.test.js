@@ -21,7 +21,7 @@ const work2 = { schemaVersion: 1, origin: 'user', run: { policy: 'manual' }, ste
 const THREE = ['GPT', 'DeepSeek', 'Qwen'];
 const claim = (rev, status = 'CANDIDATE', basis = []) => ({ id: 'k1', rev, statement: 'x=1', status, basisRefs: basis });
 const kn = (rev = 1) => ({ claims: [claim(rev)] });
-const sup = (rev, cycle) => ({ bases: [{ id: 'b' + cycle, kind: 'REPRODUCIBLE_CHECK', ref: { cycleId: cycle, step: 1, model: 'Qwen' }, provenance: { model: 'Qwen', role: 'verify' } }], claims: [claim(rev, 'SUPPORTED', ['b' + cycle])] });
+const sup = (rev, cycle) => ({ bases: [{ id: 'b' + cycle, kind: 'EXPERT_CONFIRMATION', ref: { cycleId: cycle, step: 1, model: 'Qwen' }, provenance: { model: 'Qwen', role: 'verify' } }], claims: [claim(rev, 'SUPPORTED', ['b' + cycle])] });
 const verifyDS = (knowledge = kn()) => json({ action: 'VERIFY', reason: 'r', refs: ['cycle=1 step=1 model=DeepSeek'], claim: 'x=1', procedure: proc, knowledge });
 const complete = (knowledge) => json({ action: 'COMPLETE', reason: 'ok', refs: [REF], verifies: 'k1', knowledge });
 const waitOwner = (extra = {}) => json({ action: 'WAIT_OWNER', reason: 'нужен метод', refs: [REF], question: 'запусти метод и сообщи результат', ...extra });

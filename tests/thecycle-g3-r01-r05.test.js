@@ -12,7 +12,7 @@ const p1 = { id: 'p1', result: 'PASS', evidence: 'e1' };
 const cover = (result = 'PASS') => ({ result, evidence: 'охват' });
 const verdict = (v, checks = [p1], limitations = [], coverage = cover()) => json({ verdict: v, checks, limitations, coverage });
 // F1: при VERIFY утверждение — кандидат; SUPPORTED выставляется после проверки со ссылкой на цикл verify (3).
-const sup = (claim) => ({ bases: [{ id: 'b2', kind: 'REPRODUCIBLE_CHECK', ref: { cycleId: 3, step: 1, model: 'Claude' }, provenance: { model: 'Claude', role: 'verify' } }], claims: [{ id: 'k1', rev: 2, statement: claim, status: 'SUPPORTED', basisRefs: ['b2'] }] });
+const sup = (claim) => ({ bases: [{ id: 'b2', kind: 'EXPERT_CONFIRMATION', ref: { cycleId: 3, step: 1, model: 'Claude' }, provenance: { model: 'Claude', role: 'verify' } }], claims: [{ id: 'k1', rev: 2, statement: claim, status: 'SUPPORTED', basisRefs: ['b2'] }] });
 const kn = (claim) => ({ claims: [{ id: 'k1', rev: 1, statement: claim, status: 'CANDIDATE', basisRefs: [] }] });
 const verify = (procedure = proc, claim = 'часть задачи решена') => json({ action: 'VERIFY', reason: 'r', refs: [REF], claim, procedure, knowledge: kn(claim) });
 const complete = json({ action: 'COMPLETE', reason: 'ok', refs: [REF] });
@@ -61,7 +61,7 @@ test('R02: PASS with empty evidence is a defect: INSUFFICIENT', () => {
   }
   // P7-R1 (P1): пустой FAIL больше не опровергает — нужен конкретный контрпример.
   assert.equal(one({ id: 'p1', result: 'FAIL', evidence: '' }, [], 'CONTRADICTED').verdict, 'INSUFFICIENT');
-  assert.equal(one({ id: 'p1', result: 'FAIL', evidence: 'контрпример x=2' }, [], 'CONTRADICTED').verdict, 'CONTRADICTED');
+  assert.equal(one({ id: 'p1', result: 'FAIL', evidence: 'контрпример x=2', counterexample: { input: 'x=2', expected: '4', actual: '3' } }, [], 'CONTRADICTED').verdict, 'CONTRADICTED');
 });
 
 test('R02: PASS evidence is checked as stored, after the 1000-character cut', () => {
@@ -86,7 +86,7 @@ test('R03: a CONTRADICTED verdict reaches the next work cycle, whole, and stays 
   const two = { ...work, steps: [...work.steps, { ref: 'r2', kind: 'round', input: 'previous', models: [{ name: 'GPT' }] }] };
   for (const [task, workSchema] of [['Solve the whole task', work], ['[CIRCLE_CONTEXT: latest-summary]\nSolve the whole task', two]]) {
     const evidence = 'контрпример x=2 ' + 'z'.repeat(900);
-    const contradicted = verdict('CONTRADICTED', [{ id: 'p1', result: 'FAIL', evidence }], [], cover('FAIL'));
+    const contradicted = verdict('CONTRADICTED', [{ id: 'p1', result: 'FAIL', evidence, counterexample: { input: 'x=2', expected: '4', actual: '3' } }], [], cover('FAIL'));
     const x = await fixture({ models: THREE, workSchema, analystAnswers: [verify(), cont, cont, verify(), cont, complete], verifierAnswers: [contradicted, verdict('SUPPORTED')], policyOverride: { ...policyApi, createPolicy: (o) => policyApi.createPolicy({ ...o, stagnationLimit: 100 }) } });
     const r = await closePartial(x.runner, await x.runner.start({ task, maxCalls: 30 }));
     assert.equal(r.state.phase, 'COMPLETED');

@@ -96,7 +96,7 @@ function createCircleRunner({bridge,storage=root.chrome?.storage?.local,
  // One assembly for start and resume: schema registry, pipeline loader, adapter, controller.
  // cfg: the research config saved under thecycle.circle.research.<id> and in the research state. backupRef.gate is filled once the backup is open.
  function assemble(id,cfg,{store,emit,session,backupRef}){
-  const {schema,pipelineRef:ref,models,contextMode,maxCallsPerCycle,maxPromptChars,schemaUnverified}=cfg;
+  const {schema,pipelineRef:ref,models,contextMode,maxCallsPerCycle,maxPromptChars,schemaUnverified,acceptTruncation}=cfg;
   // Registry of cycle schemas: the work schema and (when the policy module is present) the analyst schema built from it.
   const registry=[{ref,role:'work'}],schemas=new Map([[ref,schema]]);
   let analyst=null;
@@ -294,7 +294,12 @@ function createCircleRunner({bridge,storage=root.chrome?.storage?.local,
         await emit("CONTEXT_READY",{cycleId:state.nextCycle,state,contextChars:state.task.length+checked.length,context:{included:[],omittedOlderCycles:0}});
         return state.task+checked;
        }
-       const task=await contextApi.buildTask({state,store,mode:contextMode,cycles:state.lastCommittedPacket!=null?cycles:null,maxChars:room,onContext:v=>{context=v;}})+checked;await emit("CONTEXT_READY",{cycleId:state.nextCycle,state,contextChars:task.length,context});return task;}catch(error){await emit("CONTEXT_ERROR",{state,error});throw error;}},
+       const task=await contextApi.buildTask({state,store,mode:contextMode,cycles:state.lastCommittedPacket!=null?cycles:null,maxChars:room,onContext:v=>{context=v;}})+checked;
+       // P7-R2 (P6): a primary answer that differs from the summary did not get into the context whole: the research does not go on until that is resolved.
+       if(context&&Array.isArray(context.conflicts)&&context.conflicts.length&&!acceptTruncation){
+        throw Object.assign(Error('CONFLICT_OUT_OF_CONTEXT'),{code:'CONFLICT_OUT_OF_CONTEXT',refs:context.conflicts.slice(0,30).map(c=>('cycle='+c.cycleId+' run='+c.runId+' step='+c.step+' model='+c.model+' '+c.status).slice(0,390))});
+       }
+       await emit("CONTEXT_READY",{cycleId:state.nextCycle,state,contextChars:task.length,context});return task;}catch(error){await emit("CONTEXT_ERROR",{state,error});throw error;}},
      maxCallsPerCycle,maxPromptChars,ownerId:'circle-controller-'+uuid(),backupGate:observedGate,
      recoverReport:({state,store})=>recoverReport({state,store,models})
     });
@@ -508,7 +513,7 @@ async function drive({id,store,controller,observedGate,loadPipeline,schema,sessi
  }
  // Human-started continuation of a saved research after Stop, a pause or a page reload (mode: resume | abandon | close).
  // The outcome of a request that was in flight is never guessed: it pauses for a human choice; nothing is resent.
- async function recover(id,mode,onProgress=()=>{},maxCalls,newPromptChars,rawOwnerInput){
+ async function recover(id,mode,onProgress=()=>{},maxCalls,newPromptChars,rawOwnerInput,acceptTruncation=false){
   if(running)throw Error('CIRCLE_ALREADY_RUNNING');
   if(typeof id!=='string'||!id||(maxCalls!==undefined&&(!pos(maxCalls)||maxCalls>10000))||
    (newPromptChars!==undefined&&(!pos(newPromptChars)||newPromptChars<2000)))throw Error('CIRCLE_INPUT_INVALID');
@@ -548,7 +553,9 @@ async function drive({id,store,controller,observedGate,loadPipeline,schema,sessi
    // Derived, not saved: the budget change stays a single write.
    const wholeBudget=!pos(saved.maxCallsPerCycle)||saved.maxCallsPerCycle>=(state.budgetHistory?.[0]?.from??state.budget.maxCalls);
    const cfg={...saved,schemaUnverified,maxCallsPerCycle:wholeBudget?(raise?maxCalls:state.budget.maxCalls):saved.maxCallsPerCycle,
-    maxPromptChars:newPromptChars!==undefined?newPromptChars:pos(saved.maxPromptChars)?saved.maxPromptChars:48000};
+    maxPromptChars:newPromptChars!==undefined?newPromptChars:pos(saved.maxPromptChars)?saved.maxPromptChars:48000,
+    // P7-R2 (P6): выход из паузы CONFLICT_OUT_OF_CONTEXT при тех же лимитах: владелец принимает усечение (только на это возобновление).
+    acceptTruncation:mode==='resume'&&acceptTruncation===true};
    // F10: the owner changed the prompt limit at Resume; it stays for the next continuations.
    if(newPromptChars!==undefined&&newPromptChars!==saved.maxPromptChars)await storage.set({[key(id)]:{...saved,maxPromptChars:newPromptChars}});
    await emit('RESEARCH_RESUME',{mode,state});
@@ -653,7 +660,7 @@ async function drive({id,store,controller,observedGate,loadPipeline,schema,sessi
    try{backup?.close?.();}finally{try{active?.close();}finally{try{await unlock?.();}catch(_){}running=null;if(held)try{bridge.release?.();}catch(_){}}}
   }
  }
- const resume=(id,options={})=>recover(id,'resume',options.onProgress,options.maxCalls,options.maxPromptChars,options.ownerInput);
+ const resume=(id,options={})=>recover(id,'resume',options.onProgress,options.maxCalls,options.maxPromptChars,options.ownerInput,options.acceptTruncation===true);
  // choice: 'abandon' (continue without the unknown batch) | 'close' (close the research).
  async function resolveUnknown(id,choice,options={}){
   if(!['abandon','close'].includes(choice))throw Error('CIRCLE_INPUT_INVALID');

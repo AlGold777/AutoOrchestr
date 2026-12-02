@@ -123,10 +123,10 @@ test('without the policy module Circle keeps the fixed policy (no analyst)', asy
 
 test('R04/ARCH-001: a summary that does not fit is shortened with a mark, not a dead pause', async () => {
   const x = await fixture({ workText: 'W'.repeat(30000), analystAnswers: [json({ action: 'COMPLETE', reason: 'ok', refs: [REF] })] });
-  const r = await closePartial(x.runner, await x.runner.start({ task: 'Solve it', maxCalls: 10, maxPromptChars: 10000 }));
+  const r = await closePartial(x.runner, await x.runner.start({ task: 'Solve it', maxCalls: 10, maxPromptChars: 11000 }));
   assert.equal(r.state.phase, 'COMPLETED');
   const analyst = x.prompts.find(isAnalyst);
-  assert.ok(analyst.length <= 8000); assert.match(analyst, /сводка сокращена: показано \d+ из 30\d+ знаков/);
+  assert.ok(analyst.length <= 8800); assert.match(analyst, /сводка сокращена: показано \d+ из 30\d+ знаков/);
   const ready = (await x.store.getEvents(r.researchId, (await x.store.getPacket(r.researchId, 2)).runId)).length; assert.ok(ready >= 0);
 });
 
@@ -164,15 +164,15 @@ const delta1 = { bases: [basis('b1', 1, 'MODEL_ANSWER')],
 
 test('P4: знания накапливаются, видны следующим циклам и пересматриваются с основанием', async () => {
   // F1: ответ участника (даже заявленный как EXPERT_CONFIRMATION) не подтверждён журналом — выше DISPUTED статус не поднимается.
-  const delta2 = { bases: [basis('b2', 3, 'MODEL_ANSWER'), { ...basis('b3', 3, 'EXPERT_CONFIRMATION'), ref: { cycleId: 3, step: 1, model: 'GPT', obligationId: 'o1' } }],
-    obligations: [{ id: 'o1', rev: 2, status: 'CLOSED', closeBasisRefs: ['b3'] }],
+  // P7-R2 (P4): obligationId не доказательство, закрытие требует утверждения с covers (проверяется в thecycle-p7r2-covers); здесь обязательство остаётся открытым.
+  const delta2 = { bases: [basis('b2', 3, 'MODEL_ANSWER')],
     claims: [{ id: 'k1', rev: 2, statement: 'граница X равна 5', status: 'DISPUTED', basisRefs: ['b2'] }] };
   const x = await fixture({ analystAnswers: [
     json({ action: 'CONTINUE', reason: 'уточнить', refs: [REF], knowledge: delta1 }),
-    json({ action: 'COMPLETE', reason: 'готово', refs: ['cycle=3 step=1 model=GPT'], knowledge: delta2 })
+    json({ action: 'WAIT_OWNER', reason: 'нужен владелец', refs: ['cycle=3 step=1 model=GPT'], question: 'q', knowledge: delta2 })
   ] });
-  const r = await closePartial(x.runner, await x.runner.start({ task: 'Solve it', maxCalls: 10 }));
-  assert.equal(r.state.phase, 'COMPLETED');
+  const r = await x.runner.start({ task: 'Solve it', maxCalls: 10 });
+  assert.equal(r.state.lastDecision.reason, 'WAIT_OWNER');
   // аналитик видит просьбу о дельте; первый цикл знаний ещё не имеет
   assert.match(x.prompts[1], /ЗНАНИЯ\..*Необязательный ключ knowledge/s); assert.match(x.prompts[1], /НАКОПЛЕННЫЕ ЗНАНИЯ:\nпока нет/);
   // рабочий цикл 3 и аналитик цикла 4 получают состояние из цикла 2
@@ -182,8 +182,8 @@ test('P4: знания накапливаются, видны следующим
   const K = require('../disput/thecycle/knowledge.js');
   const packets = [await x.store.getPacket(r.researchId, 2), await x.store.getPacket(r.researchId, 4)];
   const s = K.fold(packets);
-  assert.equal(s.obligations.o1.status, 'CLOSED'); assert.equal(s.claims.k1.status, 'DISPUTED'); assert.deepEqual(s.claims.k1.basisRefs, ['b1', 'b2']);
-  assert.equal(packets[0].knowledgeRejected, undefined);
+  assert.equal(s.obligations.o1.status, 'OPEN'); assert.equal(s.claims.k1.status, 'DISPUTED'); assert.deepEqual(s.claims.k1.basisRefs, ['b1', 'b2']);
+  assert.equal(packets[0].knowledgeRejected, undefined); assert.equal(packets[1].knowledgeRejected, undefined);
 });
 
 test('P4: завершение с открытым обязательством не проходит', async () => {
