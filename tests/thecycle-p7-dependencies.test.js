@@ -18,7 +18,9 @@ test('D1: закрытие частичным основанием или отв
   const partial = { id: 'bp', kind: 'REPRODUCIBLE_CHECK', ref: { cycleId: 2 }, provenance: { model: 'M' }, partial: true };
   assert.equal(code(() => fold(c1(), { cycleId: 2, knowledge: { bases: [partial], obligations: [close(2, ['bp'])] } })), 'KNOWLEDGE_NO_BASIS');
   assert.equal(code(() => fold(c1(), { cycleId: 2, knowledge: { bases: [basis('bm', 2, 'MODEL_ANSWER')], obligations: [close(2, ['bm'])] } })), 'KNOWLEDGE_NO_BASIS');
-  const ok = fold(c1(), { cycleId: 2, knowledge: { bases: [basis('b2', 2, 'EXPERT_CONFIRMATION')], obligations: [close(2, ['b2'])] } });
+  // без привязки к обязательству или утверждению сильное основание не закрывает (P7-R1)
+  assert.equal(code(() => fold(c1(), { cycleId: 2, knowledge: { bases: [basis('b2', 2, 'EXPERT_CONFIRMATION')], obligations: [close(2, ['b2'])] } })), 'KNOWLEDGE_NO_BASIS');
+  const ok = fold(c1(), { cycleId: 2, knowledge: { bases: [basis('b2', 2, 'EXPERT_CONFIRMATION', { obligationId: 'o1' })], obligations: [close(2, ['b2'])] } });
   assert.equal(ok.obligations.o1.status, 'CLOSED');
 });
 
@@ -29,12 +31,12 @@ test('D2: нерелевантное основание не закрывает 
   const disputed = rec(2, { bases: [basis('bd', 2, 'MODEL_ANSWER')], claims: [{ id: 'k1', rev: 2, statement: T, status: 'DISPUTED', basisRefs: ['bd'] }] }, 'INSUFFICIENT', 'k1@1', T);
   assert.equal(code(() => fold(c1(), disputed, { cycleId: 3, knowledge: { bases: [basis('b3', 3, 'EXPERT_CONFIRMATION', { claimId: 'k1' })], obligations: [close(2, ['b3'])] } })), 'KNOWLEDGE_NO_BASIS');
   // одно основание без привязки не закрывает второе обязательство молча
-  const first = { cycleId: 2, knowledge: { bases: [basis('b2', 2, 'EXPERT_CONFIRMATION')], obligations: [close(2, ['b2'])] } };
+  const first = { cycleId: 2, knowledge: { bases: [basis('b2', 2, 'EXPERT_CONFIRMATION', { obligationId: 'o1' })], obligations: [close(2, ['b2'])] } };
   assert.equal(code(() => fold(c1(), first, { cycleId: 3, knowledge: { obligations: [{ id: 'o2', rev: 2, status: 'CLOSED', closeBasisRefs: ['b2'] }] } })), 'KNOWLEDGE_NO_BASIS');
 });
 
 test('D3: переоткрытие обнуляет closeBasisRefs', () => {
-  const s = fold(c1(), { cycleId: 2, knowledge: { bases: [basis('b2', 2, 'EXPERT_CONFIRMATION')], obligations: [close(2, ['b2'])] } }, { cycleId: 3, knowledge: { obligations: [{ id: 'o1', rev: 3, status: 'OPEN' }] } });
+  const s = fold(c1(), { cycleId: 2, knowledge: { bases: [basis('b2', 2, 'EXPERT_CONFIRMATION', { obligationId: 'o1' })], obligations: [close(2, ['b2'])] } }, { cycleId: 3, knowledge: { obligations: [{ id: 'o1', rev: 3, status: 'OPEN' }] } });
   assert.deepEqual(s.obligations.o1.closeBasisRefs, []);
   assert.equal(s.obligations.o1.status, 'OPEN');
 });

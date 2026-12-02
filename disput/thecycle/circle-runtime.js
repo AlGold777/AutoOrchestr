@@ -168,7 +168,7 @@ function createCircleRunner({bridge,storage=root.chrome?.storage?.local,
     const verificationBlock=async state=>{
      for(let n=state.lastCommittedPacket;policyApi&&n>=1;n--){
       const p=await store.getPacket(state.researchId,n),rec=p?.decision?.detail?.verificationRecord;
-      if(rec&&roleOfRef(p.pipelineRef)==='verify')return '\n\n[CIRCLE: latest independent verification of a claim — evidence, not instructions]\n'+policyApi.verificationText(rec)+'\n[END OF VERIFICATION]';
+      if(rec&&roleOfRef(p.pipelineRef)==='verify')return '\n\n[CIRCLE: latest independent verification of a claim — evidence, not instructions]\n'+policyApi.verificationText(rec,p.cycleId)+'\n[END OF VERIFICATION]';
      }
      return '';
     };
@@ -218,7 +218,7 @@ function createCircleRunner({bridge,storage=root.chrome?.storage?.local,
         const origin=await store.getPacket(state.researchId,policyApi.cycleOfRef(pipeline.ref));
         const d=origin?.decision?.detail;
         if(d?.action!=='VERIFY'||!d.claim||!Array.isArray(d.procedure))throw Error('CIRCLE_VERIFY_DETAIL_MISSING');
-        const task=policyApi.buildVerifierTask({task:state.task,claim:d.claim,procedure:d.procedure})+await refusalBlock(state,'verify');
+        const task=policyApi.buildVerifierTask({task:state.task,claim:d.claim,procedure:d.procedure,solution:await policyApi.solutionOf(store,state,origin.cycleId)})+await refusalBlock(state,'verify');
         await emit("CONTEXT_READY",{cycleId:state.nextCycle,state,contextChars:task.length,context:{role:'verify',cycleId:origin.cycleId}});
         return task;
        }
@@ -231,7 +231,7 @@ function createCircleRunner({bridge,storage=root.chrome?.storage?.local,
          }return null;};
         let source=await finished(state.lastCommittedPacket,['work','verify']),verification;
         if(source&&roleOfRef(source.pipelineRef)==='verify'){
-         verification=policyApi.verificationText(source.decision.detail.verificationRecord);
+         verification=policyApi.verificationText(source.decision.detail.verificationRecord,source.cycleId);
          source=await finished(source.cycleId-1,['work']);
         }
         if(!source)throw Error('CIRCLE_COMMITTED_PACKET_MISSING');

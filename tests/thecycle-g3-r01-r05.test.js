@@ -59,7 +59,9 @@ test('R02: PASS with empty evidence is a defect: INSUFFICIENT', () => {
       assert.equal(res.verdict, 'INSUFFICIENT'); assert.match(res.downgrades.join('\n'), /без evidence/);
     }
   }
-  assert.equal(one({ id: 'p1', result: 'FAIL', evidence: '' }, [], 'CONTRADICTED').verdict, 'CONTRADICTED');
+  // P7-R1 (P1): пустой FAIL больше не опровергает — нужен конкретный контрпример.
+  assert.equal(one({ id: 'p1', result: 'FAIL', evidence: '' }, [], 'CONTRADICTED').verdict, 'INSUFFICIENT');
+  assert.equal(one({ id: 'p1', result: 'FAIL', evidence: 'контрпример x=2' }, [], 'CONTRADICTED').verdict, 'CONTRADICTED');
 });
 
 test('R02: PASS evidence is checked as stored, after the 1000-character cut', () => {
@@ -77,7 +79,7 @@ test('R02: VERIFIED with limitations is lowered to SUPPORTED; other verdicts sta
   assert.equal(r.state.finalStatus, 'PARTIAL');
 });
 
-const BLOCK = /\[CIRCLE: latest independent verification[^\n]*\]\nвердикт: (\w+)/;
+const BLOCK = /\[CIRCLE: latest independent verification[^\n]*\]\n(?:[^\n]*\n)*?вердикт: (\w+)/;
 const workPrompts = (x) => x.sent.filter((s) => !isAnalyst(s.text) && !isVerifier(s.text)).map((s) => s.text);
 
 test('R03: a CONTRADICTED verdict reaches the next work cycle, whole, and stays until a newer check', async () => {

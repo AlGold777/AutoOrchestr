@@ -12,9 +12,9 @@ const opt = { procedure: proc, independence: 'FRESH_TAB_OTHER_MODEL' };
 const answer = (extra = {}, v = 'VERIFIED', checks = [p1]) => json({ verdict: v, checks, limitations: [], ...extra });
 const work = { schemaVersion: 1, origin: 'user', run: { policy: 'manual' }, steps: [{ ref: 'r1', kind: 'round', models: [{ name: 'GPT' }] }] };
 const claim = 'x=1';
-const kn = { claims: [{ id: 'k1', rev: 1, statement: claim, status: 'CANDIDATE', basisRefs: [] }] };
+const kn = { claims: [{ id: 'k1', rev: 1, statement: claim, status: 'CANDIDATE', basisRefs: [] }, { id: 'k2', rev: 1, statement: 'список целиком', status: 'CANDIDATE', basisRefs: [] }] };
 const sup = { bases: [{ id: 'b2', kind: 'REPRODUCIBLE_CHECK', ref: { cycleId: 3, step: 1, model: 'Claude' }, provenance: { model: 'Claude', role: 'verify' } }],
-  claims: [{ id: 'k1', rev: 2, statement: claim, status: 'SUPPORTED', basisRefs: ['b2'] }, { id: 'k2', rev: 1, statement: 'список целиком', status: 'CANDIDATE', basisRefs: [] }] };
+  claims: [{ id: 'k1', rev: 2, statement: claim, status: 'SUPPORTED', basisRefs: ['b2'] }] };
 const verify = json({ action: 'VERIFY', reason: 'r', refs: [REF], claim, procedure: proc, knowledge: kn });
 const complete = json({ action: 'COMPLETE', reason: 'ok', refs: [REF], verifies: 'k1', knowledge: sup });
 const run = async (verifierAnswer, { partial = false } = {}) => {
@@ -76,7 +76,7 @@ test('P7: старая запись с COVERS_TASK внутри checks не да
   const old = parseVerification(json({ verdict: 'VERIFIED', checks: [p1, { id: 'COVERS_TASK', result: 'PASS', evidence: 'c' }], limitations: [] }), opt);
   assert.equal(old.verdict, 'INSUFFICIENT'); // чужого id в procedure больше нет
   assert.match(buildVerifierTask({ task: 'T', claim: 'C', procedure: proc }), /coverage/);
-  assert.match(verificationText({ verdict: 'VERIFIED', independence: 'X', claim: 'C', checks: [p1], limitations: [], coverage: 'FAIL', coverageEvidence: 'часть' }), /полнота задачи \(отдельно от утверждения\): FAIL — часть/);
+  assert.match(verificationText({ verdict: 'VERIFIED', independence: 'X', claim: 'C', checks: [p1], limitations: [], coverage: 'FAIL', coverageEvidence: 'часть' }), /полнота совокупного решения \(отдельно от утверждения\): FAIL — часть/);
 });
 
 test('P7: правило атомарности перенесено в раздел ЗНАНИЯ запроса аналитику', () => {
@@ -118,4 +118,13 @@ test('P7: запись проверки хранит method и scope; стара
   assert.equal(policyApi.methodOf({ verdict: 'VERIFIED' }), 'TARGETED_AUDIT');
   assert.equal(policyApi.methodOf({ method: 'INDEPENDENT_REPRODUCTION' }), 'INDEPENDENT_REPRODUCTION');
   assert.match(verificationText({ verdict: 'VERIFIED', independence: 'X', claim: 'C', checks: [p1], limitations: [] }), /метод: TARGETED_AUDIT/);
+});
+
+test('P7-R1: утверждение, добавленное после оценки полноты, не даёт VERIFIED_SOLUTION', async () => {
+  const kn1 = { claims: [{ id: 'k1', rev: 1, statement: claim, status: 'CANDIDATE', basisRefs: [] }] };
+  const v = json({ action: 'VERIFY', reason: 'r', refs: [REF], claim, procedure: proc, knowledge: kn1 });
+  const late = json({ action: 'COMPLETE', reason: 'ok', refs: [REF], verifies: 'k1', knowledge: { ...sup, claims: [...sup.claims, { id: 'k3', rev: 1, statement: 'позже', status: 'CANDIDATE', basisRefs: [] }] } });
+  const x = await fixture({ models: ['GPT', 'Claude', 'Qwen'], workSchema: work, analystAnswers: [v, late], verifierAnswers: [answer({ coverage: { result: 'PASS', evidence: 'всё' } })] });
+  const r = await x.runner.start({ task: 'Solve the whole task', maxCalls: 20 });
+  assert.notEqual(r.state.finalStatus, 'VERIFIED_SOLUTION');
 });

@@ -43,5 +43,5 @@ test('latest-summary: next cycle gets the summary of the last step after a dropp
     getEvents: async () => [{ eventId: 'e1', payload: { report } }]
   };
   const task = await ctx.buildTask({ state: { researchId: 'r', task: 'Task', nextCycle: 2, lastCommittedPacket: 1 }, store, mode: 'latest-summary' });
-  assert.match(task, /step=2 model=Claude DERIVED-UNVERIFIED-SUMMARY\]\nsummary/);
+  assert.match(task, /step=2 model=Claude PARTIAL DERIVED-UNVERIFIED-SUMMARY\]\nsummary/);
 });

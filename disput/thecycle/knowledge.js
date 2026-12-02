@@ -51,6 +51,8 @@
     const pk = ctx?.packets?.get(b.ref.cycleId);
     const rec = pk?.decision?.detail?.verificationRecord;
     if (!rec || !VERIFY_REF.test(pk.pipelineRef || '') || !(GOOD_VERDICT[target] || []).includes(rec.verdict)) return false;
+    // P7-R1: опровержение — только запись с конкретным контрпримером (FAIL с evidence), а не отсутствие подтверждения.
+    if (target === 'REFUTED' && !(rec.checks || []).some((c) => c && c.result === 'FAIL' && typeof c.evidence === 'string' && c.evidence.trim())) return false;
     // S3 (№1): засчитывается только наблюдаемая независимость (другая модель, новая вкладка или нет); любое иное значение — нет.
     if (!['FRESH_TAB_OTHER_MODEL', 'DIFFERENT_MODEL'].includes(rec.independence)) return false;
     const m = /^(.+)@(\d+)$/.exec(rec.claimRef || '');
@@ -59,6 +61,18 @@
     if (normStatement(rec.claim) !== normStatement(claim.statement)) return false;
     return (claim.rev == null || Number(m[2]) >= claim.rev) && (claim.newRev == null || Number(m[2]) <= claim.newRev);
   }
+  // Утверждение, к которому привязано основание: ref.claimId либо ref.claimRef «id@rev» (rev может быть null).
+  const claimLink = (b) => {
+    const r = b && b.ref;
+    if (!r) return null;
+    let id = str(r.claimId) ? r.claimId : null, rev = null;
+    if (r.claimRef !== undefined) {
+      const m = /^(.+)@(\d+)$/.exec(String(r.claimRef));
+      if (!m || (id && id !== m[1])) return null;
+      id = m[1]; rev = Number(m[2]);
+    }
+    return id ? { id, rev } : null;
+  };
   const normStatement = (v) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
 
   function applyDelta(prev, delta, cycleId, ctx) {
@@ -97,6 +111,9 @@
           if (b.partial || !STRONG_KIND.includes(b.kind)) throw fail('KNOWLEDGE_NO_BASIS', 'закрытие ' + o.id + ': основание ' + bid + ' не сильное');
           if (b.ref.obligationId !== undefined && b.ref.obligationId !== o.id) throw fail('KNOWLEDGE_NO_BASIS', 'закрытие ' + o.id + ': основание ' + bid + ' относится к ' + b.ref.obligationId);
           if (b.ref.claimId !== undefined && !str(b.ref.claimId)) throw fail('KNOWLEDGE_NO_BASIS', 'закрытие ' + o.id + ': ref.claimId ' + bid);
+          if (b.ref.claimRef !== undefined && !claimLink(b)) throw fail('KNOWLEDGE_NO_BASIS', 'закрытие ' + o.id + ': ref.claimRef ' + bid);
+          // P7-R1 (P4): основание без доказуемой связи (obligationId этого обязательства или утверждение claimId/claimRef) не закрывает.
+          if (b.ref.obligationId !== o.id && !claimLink(b)) throw fail('KNOWLEDGE_NO_BASIS', 'закрытие ' + o.id + ': основание ' + bid + ' не привязано к обязательству или утверждению');
           // Одно основание без явной привязки не закрывает несколько обязательств молча.
           if (b.ref.obligationId === undefined && Object.entries(s.obligations).some(([oid, x]) => oid !== o.id && x.status === 'CLOSED' && (x.closeBasisRefs || []).includes(bid))) throw fail('KNOWLEDGE_NO_BASIS', 'закрытие ' + o.id + ': основание ' + bid + ' уже закрыло другое обязательство');
         }
@@ -117,7 +134,8 @@
       if (!basisOk(own)) throw fail('KNOWLEDGE_BAD_REF', 'basisRefs claim ' + c.id);
       for (const d of c.dependsOn || []) {
         const m = /^(.+):(\d+)$/.exec(d);
-        if (!m || !s.claims[m[1]] || s.claims[m[1]].rev < Number(m[2]) || m[1] === c.id) throw fail('KNOWLEDGE_BAD_REF', 'dependsOn ' + d);
+        // P7-R1 (P4): зависимость — от действующей ревизии; устаревшая и будущая отклоняются.
+        if (!m || !s.claims[m[1]] || s.claims[m[1]].rev !== Number(m[2]) || m[1] === c.id) throw fail('KNOWLEDGE_BAD_REF', 'dependsOn ' + d);
       }
       let status = c.status, downgrade = null;
       const fresh0 = own.filter((id) => s.bases[id].cycleId === cycleId);
@@ -171,13 +189,29 @@
       });
       if (!good.length || later || laterVerdict) flagged.add('claim:' + id);
     }
+    // P7-R1 (P4): переоценка идёт по всей цепочке зависимостей (A -> B -> C), включая уже помеченные утверждения.
+    const dirty = new Set([...changedClaims, ...[...flagged].filter((k) => k.startsWith('claim:')).map((k) => k.slice(6))]);
+    for (let grew = true; grew;) {
+      grew = false;
+      for (const [id, c] of Object.entries(s.claims)) {
+        if (dirty.has(id) || (c.dependsOn || []).every((d) => !dirty.has(d.replace(/:\d+$/, '')))) continue;
+        dirty.add(id); flagged.add('claim:' + id); grew = true;
+      }
+    }
     // D2/D4: основание закрытия не годится, если связанное утверждение оспорено/опровергнуто или потеряло сильное основание.
     const linked = (bid) => Object.values(s.claims).filter((c) => (c.basisRefs || []).includes(bid) || c.id === s.bases[bid]?.ref?.claimId);
     const usable = (bid) => {
       const b = s.bases[bid];
       if (!b || b.partial || !STRONG_KIND.includes(b.kind)) return false;
       if (b.ref.claimId !== undefined && !s.claims[b.ref.claimId]) return false;
-      return linked(bid).every((c) => c.status !== 'DISPUTED' && c.status !== 'REFUTED');
+      if (b.ref.obligationId === undefined && !claimLink(b)) return false;
+      // P7-R1 (P4): привязанное утверждение должно действовать: SUPPORTED, не на пересмотре, ревизия не устарела. CANDIDATE/INSUFFICIENT не подтверждение.
+      const link = claimLink(b);
+      if (link) {
+        const lc = s.claims[link.id];
+        if (!lc || lc.status !== 'SUPPORTED' || flagged.has('claim:' + link.id) || (link.rev !== null && lc.rev !== link.rev)) return false;
+      }
+      return linked(bid).every((c) => c.status === 'SUPPORTED');
     };
     for (const o of closures) if (!(o.closeBasisRefs || []).every(usable)) throw fail('KNOWLEDGE_NO_BASIS', 'закрытие ' + o.id + ': основание утверждения оспорено или опровергнуто');
     for (const [id, o] of Object.entries(s.obligations)) {
@@ -253,6 +287,8 @@
 
   // Открытые требования и частичные данные — то, что не должно пропасть из контекста.
   const openObligations = (s) => Object.values(s.obligations).filter((o) => o.status === 'OPEN');
+  // P7-R1 (P4): то, что требует переоценки (закрытое обязательство с пометкой не закрыто); снятые обязательства не в счёт.
+  const pendingReassessment = (s) => (s.needsReassessment || []).filter((k) => (k.startsWith('claim:') ? !!s.claims[k.slice(6)] : !!s.obligations[k.slice(11)] && s.obligations[k.slice(11)].status !== 'WITHDRAWN'));
   const partialBases = (s) => Object.values(s.bases).filter((b) => b.partial);
 
 
@@ -413,24 +449,29 @@
   const PUB_CAP = 4000;
   const PUB_TOTAL = 200000;
   // taskVersion — версия задачи из состояния исследования (тот же источник, что у политики); без неё — из свёрнутых знаний.
-  function composePartial(s, ownerEvidence, taskVersion) {
+  // verifiedIds (необязательно): проверенной считается только утверждение из этого набора; остальные SUPPORTED идут в «не проверено». REFUTED — отдельным списком.
+  function composePartial(s, ownerEvidence, taskVersion, verifiedIds) {
     const claims = Object.values(s.claims).sort((a, b) => (a.id < b.id ? -1 : 1));
-    const ok = claims.filter((c) => claimStands(s, c, ownerEvidence, taskVersion));
-    const rest = claims.filter((c) => !ok.includes(c)).map((c) => ({ kind: 'claim', id: c.id, rev: c.rev, status: c.status, text: String(c.statement || '').slice(0, PUB_CAP) }));
+    const ok = claims.filter((c) => claimStands(s, c, ownerEvidence, taskVersion) && (!verifiedIds || verifiedIds.has(c.id)));
+    const view = (c) => ({ kind: 'claim', id: c.id, rev: c.rev, status: c.status, text: String(c.statement || '').slice(0, PUB_CAP) });
+    const refuted = verifiedIds ? claims.filter((c) => c.status === 'REFUTED').map(view) : [];
+    const rest = claims.filter((c) => !ok.includes(c) && !(verifiedIds && c.status === 'REFUTED')).map((c) => ({ kind: 'claim', id: c.id, rev: c.rev, status: c.status, text: String(c.statement || '').slice(0, PUB_CAP) }));
     const open = openObligations(s).map((o) => ({ kind: 'obligation', id: o.id, rev: o.rev, text: String(o.statement || o.text || '').slice(0, PUB_CAP) }));
     const text = ok.map((c) => String(c.statement || '')).join('\n').slice(0, PUB_TOTAL);
     let budget = PUB_TOTAL;
     const unverifiedParts = [...rest, ...open].map((u) => { const t = u.text.slice(0, budget); budget -= t.length; return { ...u, text: t }; });
-    return { text, composedFrom: ok.map(entryOf), unverifiedParts };
+    const refutedParts = refuted.map((u) => { const t = u.text.slice(0, Math.max(0, budget)); budget -= t.length; return { ...u, text: t }; });
+    return { text, composedFrom: ok.map(entryOf), unverifiedParts, ...(refutedParts.length ? { refutedParts } : {}) };
   }
-  const PUB_KEYS = ['text', 'composedFrom', 'unverifiedParts', 'level', 'method'];
+  const PUB_KEYS = ['text', 'composedFrom', 'unverifiedParts', 'refutedParts', 'level', 'method'];
   const isPublication = (p) => isObj(p) && Object.keys(p).every((k) => PUB_KEYS.includes(k)) && typeof p.text === 'string' && p.text.length <= PUB_TOTAL && Array.isArray(p.composedFrom) && Array.isArray(p.unverifiedParts)
     && p.composedFrom.every((e) => isObj(e) && Object.keys(e).every((k) => ['claimId', 'rev', 'hash'].includes(k)) && typeof e.claimId === 'string' && Number.isSafeInteger(e.rev) && e.rev >= 1 && /^[0-9a-f]{8}$/.test(e.hash || ''))
+    && (p.refutedParts === undefined || (Array.isArray(p.refutedParts) && p.refutedParts.every((u) => isObj(u) && Object.keys(u).every((k) => ['kind', 'id', 'rev', 'status', 'text'].includes(k)) && u.kind === 'claim' && typeof u.id === 'string' && Number.isSafeInteger(u.rev) && typeof u.text === 'string' && u.text.length <= PUB_CAP)))
     && p.unverifiedParts.reduce((n, u) => n + (u && typeof u.text === 'string' ? u.text.length : 0), 0) <= PUB_TOTAL
     && p.unverifiedParts.every((u) => isObj(u) && Object.keys(u).every((k) => ['kind', 'id', 'rev', 'status', 'text'].includes(k)) && u.text.length <= PUB_CAP && ['claim', 'obligation'].includes(u.kind) && typeof u.id === 'string' && Number.isSafeInteger(u.rev) && typeof u.text === 'string' && (u.kind === 'obligation' || typeof u.status === 'string'))
     && (p.level === undefined || LEVEL_ORDER.includes(p.level)) && (p.method === undefined || typeof p.method === 'string');
 
-  const api = Object.freeze({ FORMAT, OWNER_INPUT_MAX, PROCEDURE_MAX, STANDARDS, DEFAULT_STANDARD_KEY, INDEPENDENCE_ORDER, LEVEL_ORDER, independenceRank, levelRank, standardByKey, standardOf, isStandard, normStatement, textHash, currentTaskVersion, lastOwnerResult, claimStands, entryOf, composePartial, isPublication, normalizeOwnerInput, KnowledgeError, refusalId, applyDelta, applyTaskVersion, fold, emptyState, openObligations, partialBases, load, projection });
+  const api = Object.freeze({ FORMAT, OWNER_INPUT_MAX, PROCEDURE_MAX, STANDARDS, DEFAULT_STANDARD_KEY, INDEPENDENCE_ORDER, LEVEL_ORDER, independenceRank, levelRank, standardByKey, standardOf, isStandard, normStatement, textHash, currentTaskVersion, lastOwnerResult, claimStands, entryOf, composePartial, isPublication, normalizeOwnerInput, KnowledgeError, refusalId, applyDelta, applyTaskVersion, fold, emptyState, openObligations, pendingReassessment, partialBases, load, projection });
   root.TheCycleKnowledge = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

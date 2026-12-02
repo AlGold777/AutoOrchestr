@@ -164,7 +164,7 @@ const delta1 = { bases: [basis('b1', 1, 'MODEL_ANSWER')],
 
 test('P4: знания накапливаются, видны следующим циклам и пересматриваются с основанием', async () => {
   // F1: ответ участника (даже заявленный как EXPERT_CONFIRMATION) не подтверждён журналом — выше DISPUTED статус не поднимается.
-  const delta2 = { bases: [basis('b2', 3, 'MODEL_ANSWER'), basis('b3', 3, 'EXPERT_CONFIRMATION')],
+  const delta2 = { bases: [basis('b2', 3, 'MODEL_ANSWER'), { ...basis('b3', 3, 'EXPERT_CONFIRMATION'), ref: { cycleId: 3, step: 1, model: 'GPT', obligationId: 'o1' } }],
     obligations: [{ id: 'o1', rev: 2, status: 'CLOSED', closeBasisRefs: ['b3'] }],
     claims: [{ id: 'k1', rev: 2, statement: 'граница X равна 5', status: 'DISPUTED', basisRefs: ['b2'] }] };
   const x = await fixture({ analystAnswers: [

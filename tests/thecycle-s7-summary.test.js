@@ -11,7 +11,7 @@ test('A: summaryInfo — последний шаг пуст, берётся по
   const r = policyApi.summaryInfo([row(1, 'Gemini', 'ответ Gemini'), row(1, 'GPT', 'ответ GPT'), row(2, 'DeepSeek', '   ')], 1, 'latest-summary', 2);
   assert.equal(r.source, 'earlier-step'); assert.equal(r.step, 1);
   assert.match(r.text, /^\[СВОДКА НЕПОЛНАЯ: шаг 2 \(последний\) без принятого ответа; ниже — принятые ответы шага 1 \(модели Gemini, GPT\); цикл неполный\]/);
-  assert.match(r.text, /\[cycle=1 step=1 model=Gemini DERIVED-UNVERIFIED-SUMMARY\]\nответ Gemini/);
+  assert.match(r.text, /\[cycle=1 step=1 model=Gemini PRIMARY\]\nответ Gemini/); assert.doesNotMatch(r.text, /DERIVED-UNVERIFIED-SUMMARY\]/);
   const ok = policyApi.summaryInfo([row(1, 'Gemini', 'x'), row(2, 'DeepSeek', 'свод')], 1, 'latest-summary', 2);
   assert.equal(ok.source, 'last-step'); assert.doesNotMatch(ok.text, /НЕПОЛНАЯ/);
 });
@@ -47,7 +47,7 @@ test('A, сценарий №2 сквозной: единственная мод
   const analyst = x.sent.find((s) => isAnalyst(s.text));
   assert.ok(analyst, 'аналитик получил запрос');
   assert.match(analyst.text, /СВОДКА НЕПОЛНАЯ/);
-  assert.match(analyst.text, /\[cycle=1 run=\S+ step=1 model=Gemini DERIVED-UNVERIFIED-SUMMARY\]/);
+  assert.match(analyst.text, /\[cycle=1 run=\S+ step=1 model=Gemini PARTIAL PRIMARY\]/);
   const ready = events.find((e) => e.type === 'CONTEXT_READY' && e.context?.role === 'analyst');
   assert.ok(ready, 'CONTEXT_READY записан');
   assert.equal(ready.context.summarySource, 'earlier-step');

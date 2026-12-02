@@ -32,10 +32,12 @@ test('verifier is a third model: not in refs, not the analyst, not a work answer
   const verifyPacket = await x.store.getPacket(r.researchId, 3);
   assert.match(verifyPacket.pipelineRef, /:verify:c2$/);
   const rec = verifyPacket.decision.detail.verificationRecord;
-  assert.deepEqual({ ...rec, checks: undefined }, { claim: 'x=1', procedure: proc, verdict: 'VERIFIED', checks: undefined, method: 'TARGETED_AUDIT', scope: 'CLAIM', coverage: 'PASS', coverageEvidence: 'covers', independence: 'FRESH_TAB_OTHER_MODEL', verifierModel: 'Qwen', analystModel: 'GPT', limitations: [], level: 'EXPERT_SUPPORTED', standardVersion: 1, claimRef: 'k1@1', taskVersion: 1 });
+  const { coverageSet, requestSource, ...rest } = rec;
+  assert.equal(coverageSet.taskVersion, 1); assert.deepEqual(coverageSet.claims.map((c) => c.id), ['k1']); assert.equal(requestSource.event, 'DISPATCH_PROMPT');
+  assert.deepEqual({ ...rest, checks: undefined }, { claim: 'x=1', procedure: proc, verdict: 'VERIFIED', checks: undefined, method: 'TARGETED_AUDIT', scope: 'CLAIM', coverage: 'PASS', coverageEvidence: 'covers', independence: 'FRESH_TAB_OTHER_MODEL', verifierModel: 'Qwen', analystModel: 'GPT', limitations: [], level: 'EXPERT_SUPPORTED', standardVersion: 1, claimRef: 'k1@1', taskVersion: 1 });
   assert.equal(rec.checks.length, 2);
   const second = x.sent.filter((s) => s.text.includes('Ты управляешь исследованием'))[1];
-  assert.match(second.text, /РЕЗУЛЬТАТ ПРОВЕРКИ:\nвердикт: VERIFIED/);
+  assert.match(second.text, /РЕЗУЛЬТАТ ПРОВЕРКИ:\nцикл проверки: 3[^\n]*\nclaimRef: k1@1\nвердикт: VERIFIED/);
   assert.equal(r.state.budget.usedCalls, 2 + 1 + 1 + 1);
 });
 

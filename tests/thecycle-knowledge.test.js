@@ -6,7 +6,7 @@ const K = require('../disput/thecycle/knowledge.js');
 const basis = (id, cycle, kind = 'MODEL_ANSWER', extra = {}) => ({ id, kind, ref: { cycleId: cycle, runId: 'r' + cycle, eventId: 'e' }, provenance: { model: 'M', role: 'work' }, ...extra });
 const pk = (cycleId, knowledge) => ({ cycleId, knowledge });
 // Пакет цикла роли verify с записью вердикта: только на такие циклы может ссылаться сильное основание (F1).
-const pkv = (cycleId, knowledge, verdict = 'VERIFIED', claimRef = 'k1@1', independence = 'FRESH_TAB_OTHER_MODEL') => ({ cycleId, pipelineRef: 'p:verify:c' + (cycleId - 1), decision: { detail: { verificationRecord: { verdict, claimRef, independence, claim: knowledge?.claims?.[0]?.statement } } }, knowledge });
+const pkv = (cycleId, knowledge, verdict = 'VERIFIED', claimRef = 'k1@1', independence = 'FRESH_TAB_OTHER_MODEL') => ({ cycleId, pipelineRef: 'p:verify:c' + (cycleId - 1), decision: { detail: { verificationRecord: { verdict, claimRef, independence, claim: knowledge?.claims?.[0]?.statement, checks: [{ id: 'p1', result: verdict === 'CONTRADICTED' ? 'FAIL' : 'PASS', evidence: 'контрпример' }] } } }, knowledge });
 const code = (fn) => { try { fn(); } catch (e) { return e.code; } return null; };
 
 const c1 = pkv(1, {
@@ -51,7 +51,7 @@ test('открытое обязательство не исчезает; зак�
   assert.equal(K.openObligations(K.fold([c1, pk(2, {}), pk(3, {})])).length, 1);
   assert.equal(code(() => K.fold([c1, pk(2, { obligations: [{ id: 'o1', rev: 2, status: 'CLOSED', closeBasisRefs: [] }] })])), 'KNOWLEDGE_NO_BASIS');
   assert.equal(code(() => K.fold([c1, pk(2, { obligations: [{ id: 'o1', rev: 2, status: 'WITHDRAWN', reason: 'лишнее' }] })])), 'KNOWLEDGE_OWNER_ONLY');
-  const closed = pk(2, { bases: [basis('b2', 2, 'EXPERT_CONFIRMATION')], obligations: [{ id: 'o1', rev: 2, status: 'CLOSED', closeBasisRefs: ['b2'] }] });
+  const closed = pk(2, { bases: [basis('b2', 2, 'EXPERT_CONFIRMATION', { ref: { cycleId: 2, obligationId: 'o1' } })], obligations: [{ id: 'o1', rev: 2, status: 'CLOSED', closeBasisRefs: ['b2'] }] });
   assert.equal(K.openObligations(K.fold([c1, closed])).length, 0);
 });
 
