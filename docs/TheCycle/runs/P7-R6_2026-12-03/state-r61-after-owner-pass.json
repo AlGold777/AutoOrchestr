@@ -1,0 +1,123 @@
+{
+  "researchId": "circle-2eb2bd5a-6f55-46c4-9242-2fcdd17e79a8",
+  "phase": "PAUSED",
+  "cycle": 14,
+  "budget": {
+    "maxCalls": 16,
+    "usedCalls": 16
+  },
+  "decision": {
+    "action": "PAUSE",
+    "reason": "KNOWLEDGE_REJECTED",
+    "stateVersion": 139,
+    "detail": {
+      "action": "COMPLETE",
+      "reason": "Владелец подтвердил k1@1; закрываем обязательство o1 и завершаем исследование.",
+      "refs": [
+        "cycle=1 step=1 model=Gemini",
+        "cycle=1 step=1 model=DeepSeek"
+      ],
+      "errors": [
+        "KNOWLEDGE_NO_BASIS: закрытие o1: основание утверждения оспорено или опровергнуто"
+      ]
+    }
+  },
+  "pendingBackup": null,
+  "pauseReason": "KNOWLEDGE_REJECTED",
+  "lastDecision": {
+    "action": "PAUSE",
+    "reason": "KNOWLEDGE_REJECTED",
+    "stateVersion": 139,
+    "detail": {
+      "action": "COMPLETE",
+      "reason": "Владелец подтвердил k1@1; закрываем обязательство o1 и завершаем исследование.",
+      "refs": [
+        "cycle=1 step=1 model=Gemini",
+        "cycle=1 step=1 model=DeepSeek"
+      ],
+      "errors": [
+        "KNOWLEDGE_NO_BASIS: закрытие o1: основание утверждения оспорено или опровергнуто"
+      ]
+    }
+  },
+  "standard": {
+    "version": 1,
+    "level": "EXPERT_SUPPORTED",
+    "independence": "FRESH_TAB_OTHER_MODEL"
+  },
+  "lastOutcome": {
+    "outcome": "DECISION",
+    "phase": "PAUSED",
+    "cycle": 14,
+    "decision": {
+      "action": "PAUSE",
+      "reason": "KNOWLEDGE_REJECTED",
+      "detail": {
+        "action": "COMPLETE",
+        "refs": [
+          "cycle=1 step=1 model=Gemini",
+          "cycle=1 step=1 model=DeepSeek"
+        ],
+        "reason": "Владелец подтвердил k1@1; закрываем обязательство o1 и завершаем исследование.",
+        "knowledge": {
+          "claims": [
+            {
+              "id": "k1",
+              "rev": 2,
+              "statement": "Число 91 не является простым и раскладывается на 7 × 13",
+              "status": "SUPPORTED",
+              "basisRefs": [
+                "owner-2"
+              ]
+            }
+          ],
+          "obligations": [
+            {
+              "id": "o1",
+              "rev": 2,
+              "requirementRef": "R1",
+              "statement": "Определить, является ли число 91 простым, дать короткое доказательство и независимо проверить вывод другой моделью",
+              "status": "CLOSED",
+              "closeBasisRefs": [
+                "b-close-o1"
+              ]
+            }
+          ],
+          "bases": [
+            {
+              "id": "owner-2",
+              "kind": "OWNER_EVIDENCE",
+              "ref": {
+                "cycleId": 11
+              },
+              "provenance": {
+                "role": "owner"
+              }
+            },
+            {
+              "id": "b-close-o1",
+              "kind": "OWNER_EVIDENCE",
+              "ref": {
+                "cycleId": 11,
+                "claimId": "k1",
+                "claimRef": "k1@1"
+              },
+              "covers": [
+                "o1"
+              ],
+              "provenance": {
+                "role": "owner"
+              }
+            }
+          ]
+        },
+        "errors": [
+          "KNOWLEDGE_NO_BASIS: закрытие o1: основание утверждения оспорено или опровергнуто"
+        ]
+      }
+    }
+  },
+  "result": [
+    "{\"action\":\"COMPLETE\",\"reason\":\"Владелец подтвердил k1@1; закрываем обязательство o1 и завершаем исследование.\",\"refs\":[\"cycle=1 step=1 model=Gemini\",\"cycle=1 step=1 model=DeepSeek\"],\"knowledge\":{\"claims\":[{\"id\":\"k1\",\"rev\":2,\"statement\":\"Число 91 не является простым и раскладывается на 7 × 13\",\"status\":\"SUPPORTED\",\"basisRefs\":[\"owner-2\"]}],\"obligations\":[{\"id\":\"o1\",\"rev\":2,\"requirementRef\":\"R1\",\"statement\":\"Определить, является ли число 91 простым, дать короткое доказательство и независимо проверить вывод другой моделью\",\"status\":\"CLOSED\",\"closeBasisRefs\":[\"b-close-o1\"]}],\"bases\":[{\"id\":\"owner-2\",\"kind\":\"OWNER_EVIDENCE\",\"ref\":{\"cycleId\":11},\"provenance\":{\"role\":\"owner\"}},{\"id\":\"b-close-o1\",\"kind\":\"OWNER_EVIDENCE\",\"ref\":{\"cycleId\":11,\"claimId\":\"k1\",\"claimRef\":\"k1@1\"},\"covers\":[\"o1\"],\"provenance\":{\"role\":\"owner\"}}]}}"
+  ]
+}
