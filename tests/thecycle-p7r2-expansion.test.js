@@ -13,7 +13,7 @@ const code = (fn) => { try { fn(); } catch (e) { return e.code; } return null; }
 const T = 'A верно';
 const o1 = { id: 'o1', rev: 1, requirementRef: 'R1', status: 'OPEN' };
 const close = (rev, refs) => ({ id: 'o1', rev, status: 'CLOSED', closeBasisRefs: refs });
-const rec = (cycleId, knowledge, verdict, claimRef, extra = {}) => ({ fresh: true, cycleId, pipelineRef: 'p:verify:c' + (cycleId - 1), decision: { detail: { verificationRecord: { verdict, claimRef, independence: 'DIFFERENT_MODEL', claim: T, ...extra } } }, knowledge });
+const rec = (cycleId, knowledge, verdict, claimRef, extra = {}) => ({ fresh: true, cycleId, pipelineRef: 'p:verify:c' + (cycleId - 1), decision: { detail: { verificationRecord: { verdict, claimRef, independence: 'DIFFERENT_MODEL', claim: T, coverageSet: (() => { const m = /^(.+)@(\d+)$/.exec(claimRef || ''); return m ? { taskVersion: 1, claims: [{ id: m[1], rev: Number(m[2]), covers: ['o1'] }], obligations: [] } : undefined; })(), ...extra } } }, knowledge });
 const c1 = () => rec(1, { bases: [basis('b1', 1, 'EXPERT_CONFIRMATION', { claimId: 'k1' })], obligations: [o1],
   claims: [{ id: 'k1', rev: 1, statement: T, status: 'SUPPORTED', basisRefs: ['b1'], covers: ['o1'] }] }, 'VERIFIED', 'k1@1');
 const closeWith = (b, packet2) => K.fold([c1(), packet2 || { fresh: true, cycleId: 2, knowledge: { bases: [b], obligations: [close(2, [b.id])] } }]);
@@ -64,24 +64,24 @@ test('P6-R2: RESOLVED требует ссылку на существующее 
 });
 test('P6-R2: RESOLVED принимается с записью проверки VERIFIED одного из утверждений противоречия либо с записью владельца', () => {
   const bv = basis('bv', 3, 'EXPERT_CONFIRMATION', { claimId: 'k1' });
-  const resolved = (claimRef, extra) => [two(), rec(3, { bases: [bv], contradictions: [{ id: 'x1', rev: 1, status: 'RESOLVED', claimRefs: ['k1', 'k2'], basisRefs: ['bv'] }] }, 'VERIFIED', claimRef, extra)];
+  const resolved = (claimRef, extra) => [two(), rec(3, { bases: [bv], contradictions: [{ id: 'x1', rev: 1, status: 'RESOLVED', claimRefs: ['k1', 'k2'], basisRefs: ['bv'] }] }, 'VERIFIED', claimRef, { claim: 'a', ...extra })];
   assert.equal(K.fold(resolved('k1@1')).contradictions.x1.status, 'RESOLVED');
   assert.equal(code(() => K.fold(resolved('k9@1'))), 'KNOWLEDGE_NO_BASIS'); // проверка постороннего утверждения
   assert.equal(code(() => K.fold(resolved('k1@1', { independence: 'UNPROVEN' }))), 'KNOWLEDGE_NO_BASIS');
   const bo = basis('bo', 2, 'OWNER_EVIDENCE');
-  assert.equal(K.fold([two(), kc('RESOLVED', ['bo'], [bo])], [], [{ basisId: 'bo', text: 'разрешено' }]).contradictions.x1.status, 'RESOLVED');
+  assert.equal(K.fold([two(), kc('RESOLVED', ['bo'], [bo])], [], [{ basisId: 'bo', taskVersion: 1, revs: { k1: 1, k2: 1 }, contradictionId: 'x1', decision: 'RESOLVED', text: 'разрешено' }]).contradictions.x1.status, 'RESOLVED');
 });
 test('P6-R2: ACCEPTED_LIMIT только с записью владельца по этому противоречию, с его выводом', () => {
   assert.equal(code(() => K.fold([two(), kc('ACCEPTED_LIMIT', ['bm'], [basis('bm', 2, 'MODEL_ANSWER')])])), 'KNOWLEDGE_NO_BASIS');
   const bo = basis('bo', 2, 'OWNER_EVIDENCE');
   const run = (owner) => () => K.fold([two(), kc('ACCEPTED_LIMIT', ['bo'], [bo])], [], owner);
   assert.equal(code(run([])), 'KNOWLEDGE_NO_BASIS');
-  assert.equal(code(run([{ basisId: 'bo', text: 'принимаю' }])), 'KNOWLEDGE_NO_BASIS', 'запись без привязки к этому противоречию не годится');
-  assert.equal(code(run([{ basisId: 'bo', claimId: 'k77', text: 'принимаю' }])), 'KNOWLEDGE_NO_BASIS', 'запись о другом вопросе не годится');
-  assert.equal(code(run([{ basisId: 'bo', contradictionId: 'x9', text: 'принимаю' }])), 'KNOWLEDGE_NO_BASIS');
-  assert.equal(code(run([{ basisId: 'bo', claimId: 'k1', text: '  ' }])), 'KNOWLEDGE_NO_BASIS', 'нет вывода владельца');
-  assert.equal(run([{ basisId: 'bo', claimId: 'k1', text: 'принимаю ограничение' }])().contradictions.x1.status, 'ACCEPTED_LIMIT');
-  assert.equal(run([{ basisId: 'bo', contradictionId: 'x1', text: 'принимаю ограничение' }])().contradictions.x1.status, 'ACCEPTED_LIMIT');
+  assert.equal(code(run([{ basisId: 'bo', taskVersion: 1, revs: { k1: 1, k2: 1 }, text: 'принимаю' }])), 'KNOWLEDGE_NO_BASIS', 'запись без привязки к этому противоречию не годится');
+  assert.equal(code(run([{ basisId: 'bo', taskVersion: 1, revs: { k1: 1, k2: 1 }, claimId: 'k77', text: 'принимаю' }])), 'KNOWLEDGE_NO_BASIS', 'запись о другом вопросе не годится');
+  assert.equal(code(run([{ basisId: 'bo', taskVersion: 1, revs: { k1: 1, k2: 1 }, contradictionId: 'x9', text: 'принимаю' }])), 'KNOWLEDGE_NO_BASIS');
+  assert.equal(code(run([{ basisId: 'bo', taskVersion: 1, revs: { k1: 1, k2: 1 }, claimId: 'k1', text: '  ' }])), 'KNOWLEDGE_NO_BASIS', 'нет вывода владельца');
+  assert.equal(run([{ basisId: 'bo', taskVersion: 1, revs: { k1: 1, k2: 1 }, claimId: 'k1', decision: 'ACCEPT_LIMIT', contradictionId: 'x1', text: 'принимаю ограничение' }])().contradictions.x1.status, 'ACCEPTED_LIMIT');
+  assert.equal(run([{ basisId: 'bo', taskVersion: 1, revs: { k1: 1, k2: 1 }, contradictionId: 'x1', decision: 'ACCEPT_LIMIT', text: 'принимаю ограничение' }])().contradictions.x1.status, 'ACCEPTED_LIMIT');
 });
 
 // ---------- живые сценарии: P3, P6 (а), P7 ----------
@@ -91,7 +91,7 @@ const proc = [{ id: 'p1', check: 'пересчитать' }];
 const PASS = { id: 'p1', result: 'PASS', evidence: 'e1' };
 const work = { schemaVersion: 1, origin: 'user', run: { policy: 'manual' }, steps: [{ ref: 'r1', kind: 'round', models: [{ name: 'GPT' }] }] };
 const ans = (v = 'VERIFIED') => json({ verdict: v, checks: [PASS], limitations: [], coverage: { result: 'PASS', evidence: 'всё' } });
-const k0 = { claims: [{ id: 'k1', rev: 1, statement: 'x=1', status: 'CANDIDATE', basisRefs: [] }, { id: 'k2', rev: 1, statement: 'y=2', status: 'CANDIDATE', basisRefs: [] }],
+const k0 = { claims: [{ id: 'k1', rev: 1, statement: 'x=1', status: 'CANDIDATE', basisRefs: [], covers: ['o1'] }, { id: 'k2', rev: 1, statement: 'y=2', status: 'CANDIDATE', basisRefs: [] }],
   obligations: [{ id: 'o1', rev: 1, requirementRef: 'R1', statement: 'граница', status: 'OPEN' }] };
 const verify1 = json({ action: 'VERIFY', reason: 'r', refs: [REF], claim: 'x=1', procedure: proc, knowledge: k0 });
 const b2 = { id: 'b2', kind: 'EXPERT_CONFIRMATION', ref: { cycleId: 3, step: 1, model: 'Claude', claimId: 'k1' }, provenance: { model: 'Claude', role: 'verify' } };

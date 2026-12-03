@@ -8,7 +8,9 @@ const context = require('../disput/thecycle/circle-context.js');
 const { fixture, json } = require('./thecycle-g3-fixture.js');
 
 const basis = (id, cycle, kind, ref = {}, extra = {}) => ({ id, kind, ref: { cycleId: cycle, runId: 'r' + cycle, eventId: 'e', ...ref }, provenance: { model: 'M', role: 'work' }, ...extra });
-const rec = (cycleId, knowledge, verdict, claimRef, claim) => ({ fresh: true, cycleId, pipelineRef: 'p:verify:c' + (cycleId - 1), decision: { detail: { verificationRecord: { verdict, claimRef, independence: 'DIFFERENT_MODEL', claim } } }, knowledge });
+// P7-R3: запись проверки несёт набор результатов с covers проверенной ревизии (covers по умолчанию — o1).
+const covSet = (claimRef, covers) => { const m = /^(.+)@(\d+)$/.exec(claimRef || ''); return m ? { taskVersion: 1, claims: [{ id: m[1], rev: Number(m[2]), covers }], obligations: [] } : undefined; };
+const rec = (cycleId, knowledge, verdict, claimRef, claim, covers = ['o1']) => ({ fresh: true, cycleId, pipelineRef: 'p:verify:c' + (cycleId - 1), decision: { detail: { verificationRecord: { verdict, claimRef, independence: 'DIFFERENT_MODEL', claim, coverageSet: covSet(claimRef, covers) } } }, knowledge });
 const code = (fn) => { try { fn(); } catch (e) { return e.code; } return null; };
 const T = 'A верно';
 const o1 = { id: 'o1', rev: 1, requirementRef: 'R1', status: 'OPEN' };

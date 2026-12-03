@@ -3,6 +3,8 @@
 (function initTheCycleKnowledge(root) {
   'use strict';
   const FORMAT = 1;
+  // P7-R3 (P1-2): версия доказательного контракта. Пакет, записанный с этой версией, всегда читается строгими правилами; пакеты без версии и без fresh — прежние (мягкий режим).
+  const EVIDENCE_CONTRACT = 'P7-R3';
   const CLAIM_STATUS = ['CANDIDATE', 'SUPPORTED', 'DISPUTED', 'REFUTED', 'INSUFFICIENT'];
   const OBLIGATION_STATUS = ['OPEN', 'CLOSED', 'WITHDRAWN'];
   const CONTRADICTION_STATUS = ['OPEN', 'RESOLVED', 'ACCEPTED_LIMIT'];
@@ -39,17 +41,23 @@
   // Направление: SUPPORTED подтверждает вердикт VERIFIED/PASS, REFUTED — опровергающий CONTRADICTED/FAIL.
   const GOOD_VERDICT = { SUPPORTED: ['VERIFIED', 'PASS'], REFUTED: ['CONTRADICTED', 'FAIL'] };
   // P7-R2 (P1): проверка FAIL — контрпример, только если дано непустое counterexample, и ни оно, ни evidence не начинаются с формулы отсутствия подтверждения.
-  const ABSENCE_WORDS = '(не удалось|недостаточно данных|не подтвержд|не выполнен|не могу|нет данных|unable|cannot verify|not verified)';
-  const ABSENCE = new RegExp('^[\\s"\'«(\\[]*' + ABSENCE_WORDS, 'i'); // в начале поля
-  const ABSENCE_ANYWHERE = new RegExp(ABSENCE_WORDS, 'i'); // evidence: формула отсутствия подтверждения не годится в любом месте
+  // Review 2 (2): формулы отсутствия подтверждения ищутся в ЛЮБОМ месте поля: [не удалось|не могу|cannot|unable to…] + [проверить|получить|verify…] (до двух слов между),
+  // плюс «проверка не выполнена», «not verified», «нет данных о результате/проверке». Данные без проверочного глагола («unable to parse input», «условие не выполнено в строке 3») допустимы.
+  const ABSENCE_NEG = '(?:не удалось|не удаётся|не удается|не могу|не можем|невозможно|нет данных|не выполнен[\\p{L}]*|unable to|cannot|can\'t|could not|couldn\'t|not able to|can ?not)';
+  const ABSENCE_ACT = '(?:провер|подтверд|получ|воспроизвест|воспроизвод|verif|confirm|reproduc|obtain|check)[\\p{L}]*';
+  const ABSENCE_PHRASE = new RegExp('(?<![\\p{L}\\d])(?:' + ABSENCE_NEG + '(?:\\s+[\\p{L}\\d’-]+){0,2}?\\s+' + ABSENCE_ACT
+    + '|проверка не выполнен[\\p{L}]*|not verified|не подтвержд[\\p{L}]*|недостаточно данных|нет данных(?:\\s+(?:о|об|по|про)\\s+(?:результат|проверк)[\\p{L}]*)?[\\s"\'»)\\].!]*(?:$|[;,]))', 'iu');
+  const ABSENCE_ANYWHERE = { test: (v) => ABSENCE_PHRASE.test(String(v)) };
   const sameText = (a, b) => String(a).replace(/\s+/g, ' ').trim().toLowerCase() === String(b).replace(/\s+/g, ' ').trim().toLowerCase();
   // Структура главная: counterexample = {input, expected, actual}, все три непустые строки. Формулы отсутствия подтверждения — дополнительный запрет.
   const ceText = (v) => typeof v === 'string' && v.trim() !== '';
   const isCounterexample = (c) => !!c && c.result === 'FAIL' && isObj(c.counterexample)
     && ceText(c.counterexample.input) && ceText(c.counterexample.expected) && ceText(c.counterexample.actual)
     && !sameText(c.counterexample.expected, c.counterexample.actual)
-    && ![c.counterexample.input, c.counterexample.expected, c.counterexample.actual].some((v) => ABSENCE.test(v))
+    && ![c.counterexample.input, c.counterexample.expected, c.counterexample.actual].some((v) => ABSENCE_ANYWHERE.test(v))
     && !(typeof c.evidence === 'string' && ABSENCE_ANYWHERE.test(c.evidence));
+  const coversOf = (c) => [...new Set((c && Array.isArray(c.covers) ? c.covers : []).filter((v) => typeof v === 'string'))].sort();
+  const sameSet = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
   // claim = {id, rev} — утверждение до этой дельты (rev может быть null у нового). Основание засчитывается, только если проверялось именно оно.
   function groundedStrong(b, ctx, target, claim) {
     if (!b || b.partial || !STRONG_KIND.includes(b.kind) || !claim) return false;
@@ -76,6 +84,19 @@
     if (!m || m[1] !== claim.id) return false;
     // Проверен должен быть именно новый текст: иначе смена statement после проверки обходит F2.
     if (normStatement(rec.claim) !== normStatement(claim.statement)) return false;
+    // P7-R3 (P0-4): связь claim→obligation — часть проверяемого объекта. Если вызывающий передал covers, запись проверки должна содержать то же множество covers
+    // для этой ревизии утверждения (coverageSet); запись без набора годится только для утверждения без covers. Диапазон ревизий covers не переносит.
+    if (!ctx.legacy && Array.isArray(claim.covers)) {
+      const e = ((rec.coverageSet && rec.coverageSet.claims) || []).find((x) => x && x.id === claim.id && x.rev === Number(m[2]));
+      const want = coversOf({ covers: claim.covers });
+      if (!(e ? sameSet(coversOf(e), want) : want.length === 0)) return false;
+    }
+    // Review P7-R3 (3): зависимости утверждения — тоже часть проверенного объекта; смена dependsOn при том же тексте требует новой проверки.
+    if (!ctx.legacy && Array.isArray(claim.dependsOn)) {
+      const e = ((rec.coverageSet && rec.coverageSet.claims) || []).find((x) => x && x.id === claim.id && x.rev === Number(m[2]));
+      const have = [...new Set(((e && Array.isArray(e.dependsOn)) ? e.dependsOn : []).filter((v) => typeof v === 'string'))].sort();
+      if (!sameSet(have, [...new Set(claim.dependsOn)].sort())) return false;
+    }
     return (claim.rev == null || Number(m[2]) >= claim.rev) && (claim.newRev == null || Number(m[2]) <= claim.newRev);
   }
   // Утверждение, к которому привязано основание: ref.claimId либо ref.claimRef «id@rev» (rev может быть null).
@@ -104,14 +125,28 @@
       if (s.bases[b.id]) throw fail('KNOWLEDGE_SHAPE_INVALID', 'повтор basis ' + b.id);
       s.bases[b.id] = { ...copy(b), partial: b.partial === true, cycleId };
     }
+    // P7-R3 (P0-1): запись владельца годится, только если она относится к этому противоречию (contradictionId либо утверждение-участник)
+    // и несёт структурированное решение {decision, text} с непустым текстом. Совпадения basisId недостаточно.
+    // P7-R3 (review 1, 5): запись привязана к моменту решения: ревизии участников и версия задачи в записи должны совпасть с действующими; привязка только по contradictionId.
+    const sameSet = (a, b) => a.length === new Set(a).size && b.length === new Set(b).size && a.length === b.length && a.every((x) => b.includes(x));
+    const ownerDecision = (b, k, decision) => b.kind === 'OWNER_EVIDENCE' && (ctx?.ownerEvidence || []).some((e) => e && typeof e === 'object' && (e.basisId || e.id) === b.id
+      && e.decision === decision && typeof e.text === 'string' && e.text.trim() && e.contradictionId === k.id
+      && isObj(e.revs) && e.taskVersion === s.taskVersion && sameSet(Object.keys(e.revs), k.claimRefs)
+      && k.claimRefs.every((id) => s.claims[id] && e.revs[id] === s.claims[id].rev));
     const resolvable = (b, k) => {
       if (!b || b.partial || !STRONG_KIND.includes(b.kind)) return false;
-      if (b.kind === 'OWNER_EVIDENCE') return (ctx?.ownerEvidence || []).some((e) => e && typeof e === 'object' && (e.basisId || e.id) === b.id);
+      if (b.kind === 'OWNER_EVIDENCE') return ownerDecision(b, k, 'RESOLVED', false);
+      // VERIFIED-основание: запись проверки именно действующей ревизии и текста утверждения-участника, основание привязано к тому же утверждению.
       const pk = ctx?.packets?.get(b.ref.cycleId);
       const r = pk?.decision?.detail?.verificationRecord;
       const m = r && /^(.+)@(\d+)$/.exec(r.claimRef || '');
-      return !!r && VERIFY_REF.test(pk.pipelineRef || '') && GOOD_VERDICT.SUPPORTED.includes(r.verdict)
-        && ['FRESH_TAB_OTHER_MODEL', 'DIFFERENT_MODEL'].includes(r.independence) && !!m && k.claimRefs.includes(m[1]);
+      if (!r || !VERIFY_REF.test(pk.pipelineRef || '') || !GOOD_VERDICT.SUPPORTED.includes(r.verdict)
+        || !['FRESH_TAB_OTHER_MODEL', 'DIFFERENT_MODEL'].includes(r.independence) || !m || !k.claimRefs.includes(m[1])) return false;
+      const lc = s.claims[m[1]], link = claimLink(b);
+      if (!lc || !link || link.id !== m[1] || (link.rev !== null && link.rev !== Number(m[2]))) return false;
+      if (normStatement(r.claim) !== normStatement(lc.statement)) return false;
+      const rev = Number(m[2]);
+      return rev === lc.rev || (!!lc.groundRev && lc.groundRev.at === lc.rev && rev >= lc.groundRev.from && rev <= lc.groundRev.at);
     };
     const basisOk = (list) => Array.isArray(list) && list.every((id) => s.bases[id]);
     const strong = (list, target, claim) => list.some((id) => groundedStrong(s.bases[id], ctx, target, claim));
@@ -246,7 +281,7 @@
         if (!L && (!Array.isArray(lc.covers) || !lc.covers.includes(oid))) return false;
         // P7-R2 (P4): тип основания должен подтверждаться источником (запись проверки этого утверждения / запись владельца), а не заявкой аналитика.
         // Проверка должна относиться именно к действующей ревизии: запись для прежней ревизии новые covers не закрывает.
-        if (!L && (!lc.groundRev || lc.groundRev.at !== lc.rev || !groundedStrong(b, sctx, 'SUPPORTED', { id: lc.id, rev: lc.groundRev.from, newRev: lc.rev, statement: lc.statement }))) return false;
+        if (!L && (!lc.groundRev || lc.groundRev.at !== lc.rev || !groundedStrong(b, sctx, 'SUPPORTED', { id: lc.id, rev: lc.groundRev.from, newRev: lc.rev, statement: lc.statement, covers: coversOf(lc), dependsOn: [...(lc.dependsOn || [])].sort() }))) return false;
       }
       return linked(bid).every((c) => c.status === 'SUPPORTED');
     };
@@ -263,16 +298,24 @@
       const old = s.contradictions[k.id];
       if (k.rev !== (old ? old.rev + 1 : 1)) throw fail('KNOWLEDGE_REV_INVALID', 'contradiction ' + k.id);
       if (k.status !== 'OPEN' && (!basisOk(k.basisRefs) || k.basisRefs.length < 1)) throw fail('KNOWLEDGE_NO_BASIS', 'противоречие ' + k.id);
+      // Review 2 (1): участников противоречия нельзя убирать — решение закрывает весь набор claimRefs.
+      // Review 3 (1): участников существующего противоречия нельзя убирать в любом статусе; набор можно только расширить (в статусе OPEN), закрытие — с тем же набором.
+      if (!(ctx && ctx.legacy) && old && !old.claimRefs.every((id) => k.claimRefs.includes(id))) throw fail('KNOWLEDGE_NO_BASIS', 'противоречие ' + k.id + ': набор claimRefs нельзя сужать');
+      if (!(ctx && ctx.legacy) && k.status !== 'OPEN' && old && !sameSet(k.claimRefs, old.claimRefs)) throw fail('KNOWLEDGE_NO_BASIS', 'противоречие ' + k.id + ': набор claimRefs при закрытии должен совпадать с набором противоречия');
       if (!(ctx && ctx.legacy)) {
         // P7-R2 (P6): ACCEPTED_LIMIT — принятие неразрешённого противоречия — только по записи владельца (ownerEvidence), относящейся именно к этому противоречию
         // (привязка по id противоречия или по одному из его утверждений) и содержащей его вывод (text); запись по другому вопросу не годится.
-        if (k.status === 'ACCEPTED_LIMIT' && !k.basisRefs.some((bid) => s.bases[bid].kind === 'OWNER_EVIDENCE' && (ctx?.ownerEvidence || []).some((e) => e && typeof e === 'object' && (e.basisId || e.id) === bid
-          && (e.contradictionId === k.id || k.claimRefs.includes(e.claimId)) && typeof e.text === 'string' && e.text.trim()))) throw fail('KNOWLEDGE_NO_BASIS', 'ACCEPTED_LIMIT ' + k.id + ' без записи решения владельца по этому противоречию');
+        if (k.status === 'ACCEPTED_LIMIT' && !k.basisRefs.some((bid) => ownerDecision(s.bases[bid], k, 'ACCEPT_LIMIT', true))) throw fail('KNOWLEDGE_NO_BASIS', 'ACCEPTED_LIMIT ' + k.id + ' без решения владельца {decision: ACCEPT_LIMIT, contradictionId, text} по этому противоречию');
         // RESOLVED — основание проверяемо: запись проверки VERIFIED одного из утверждений противоречия (достаточная независимость) либо запись владельца; ответ или сводка модели не годятся.
         if (k.status === 'RESOLVED' && !k.basisRefs.some((bid) => resolvable(s.bases[bid], k))) throw fail('KNOWLEDGE_NO_BASIS', 'RESOLVED ' + k.id + ': основание не проверяемо (нужна запись проверки или запись владельца)');
       }
-      s.contradictions[k.id] = { ...(old || {}), ...copy(k) };
+      const settled = { ...(old || {}), ...copy(k) };
+      delete settled.settled;
+      // P7-R3 (P0-2): разрешённое (строго) противоречие помнит ревизии всех участников и версию задачи на момент решения.
+      if (!(ctx && ctx.legacy) && k.status !== 'OPEN') settled.settled = { taskVersion: s.taskVersion, revs: Object.fromEntries(k.claimRefs.map((id) => [id, s.claims[id].rev])) };
+      s.contradictions[k.id] = settled;
     }
+    reopenSettled(s);
     for (const m of delta.methods || []) {
       if (!isObj(m) || !str(m.method) || (m.expected !== undefined && typeof m.expected !== 'string') || (m.outcome !== undefined && typeof m.outcome !== 'string')) throw fail('KNOWLEDGE_SHAPE_INVALID', 'method');
       s.methods.push({ ...copy(m), cycleId });
@@ -285,11 +328,23 @@
     return s;
   }
 
+  // P7-R3 (P0-2): противоречие, разрешённое или принятое при иных ревизиях участников или иной версии задачи, снова открыто.
+  function reopenSettled(s) {
+    for (const k of Object.values(s.contradictions)) {
+      if (k.status === 'OPEN' || !k.settled) continue;
+      const stale = k.settled.taskVersion !== s.taskVersion || Object.entries(k.settled.revs || {}).some(([id, rev]) => !s.claims[id] || s.claims[id].rev !== rev);
+      if (!stale) continue;
+      k.reopenedFrom = { status: k.status, settled: k.settled };
+      k.status = 'OPEN';
+      delete k.settled;
+    }
+  }
   // Смена версии задачи — решение владельца (research.state.taskVersions). Затронутое не стирается, а помечается.
   function applyTaskVersion(prev, taskVersion) {
     if (!Number.isSafeInteger(taskVersion) || taskVersion <= prev.taskVersion) throw fail('KNOWLEDGE_TASK_VERSION_INVALID');
     const s = copy(prev);
     s.taskVersion = taskVersion;
+    reopenSettled(s);
     const flagged = new Set(s.needsReassessment);
     for (const [id, o] of Object.entries(s.obligations)) if (o.status !== 'WITHDRAWN') flagged.add('obligation:' + id);
     for (const id of Object.keys(s.claims)) flagged.add('claim:' + id);
@@ -324,7 +379,8 @@
     let vi = 0;
     for (const p of ordered) {
       while (vi < versions.length && versions[vi].atCycle <= p.cycleId) state = applyTaskVersion(state, versions[vi++].taskVersion);
-      if (p.knowledge !== undefined && p.knowledge !== null) state = applyDelta(state, p.fresh ? p.knowledge : legacyMethods(p.knowledge), p.cycleId, p.fresh ? ctx : { ...ctx, legacy: true });
+      const strict = !!p.fresh || (typeof p.evidenceContractVersion === 'string' && p.evidenceContractVersion !== '');
+      if (p.knowledge !== undefined && p.knowledge !== null) state = applyDelta(state, strict ? p.knowledge : legacyMethods(p.knowledge), p.cycleId, strict ? ctx : { ...ctx, legacy: true });
     }
     while (vi < versions.length) state = applyTaskVersion(state, versions[vi++].taskVersion);
     return state;
@@ -449,6 +505,19 @@
     const result = empty(raw.result) ? '' : raw.result;
     if (procedureRef && !result) throw bad('метод даётся только вместе с результатом');
     const clean = text.trim();
+    // P7-R3 (P0-3): решение владельца по противоречию {decision, contradictionId, text}; принятие усечения контекста {acceptTruncation: true}.
+    if (!empty(raw.decision) && !['RESOLVED', 'ACCEPT_LIMIT'].includes(raw.decision)) throw bad('решение: RESOLVED или ACCEPT_LIMIT');
+    if (!empty(raw.contradictionId) && typeof raw.contradictionId !== 'string') throw bad('contradictionId не строка');
+    if (raw.acceptTruncation !== undefined && typeof raw.acceptTruncation !== 'boolean') throw bad('acceptTruncation не boolean');
+    const decision = empty(raw.decision) ? '' : raw.decision, contradictionId = empty(raw.contradictionId) ? '' : raw.contradictionId.trim();
+    if (decision && (!contradictionId || !clean)) throw bad('решение по противоречию требует contradictionId и текст');
+    if (contradictionId && !decision) throw bad('contradictionId без решения');
+    if ((decision || raw.acceptTruncation === true) && (procedureRef || result || raw.newTask === true)) throw bad('решение и принятие усечения нельзя с методом, результатом и новой постановкой');
+    if (decision && raw.acceptTruncation === true) throw bad('решение и принятие усечения вместе');
+    if (raw.acceptTruncation === true) {
+      return { text: clean || 'Владелец принял усечение контекста с конфликтом первичного ответа: конфликт не разрешён.', newTask: false, acceptTruncation: true };
+    }
+    if (decision) return { text: clean, newTask: false, decision, contradictionId };
     if (raw.newTask === true && (procedureRef || result)) throw bad('метод и результат нельзя с новой постановкой');
     if (raw.newTask === true && !clean) throw bad('новая постановка без текста');
     if (!clean && !result) return null;
@@ -502,10 +571,14 @@
     const view = (c) => ({ kind: 'claim', id: c.id, rev: c.rev, status: c.status, text: String(c.statement || '').slice(0, PUB_CAP) });
     const refuted = verifiedIds ? claims.filter((c) => c.status === 'REFUTED').map(view) : [];
     const rest = claims.filter((c) => !ok.includes(c) && !(verifiedIds && c.status === 'REFUTED')).map((c) => ({ kind: 'claim', id: c.id, rev: c.rev, status: c.status, text: String(c.statement || '').slice(0, PUB_CAP) }));
+    // P7-R3 (P1-3): принятое владельцем усечение контекста с конфликтом остаётся в итоге как непроверенная часть.
+    const tv = taskVersion === undefined ? s.taskVersion : taskVersion;
+    const trunc = (ownerEvidence || []).filter((e) => e && e.decision === 'ACCEPT_TRUNCATION' && (e.taskVersion === undefined ? 1 : e.taskVersion) === tv)
+      .map((e) => ({ kind: 'conflict', id: String(e.basisId || e.id || 'truncation'), rev: 1, text: String(e.text || '').slice(0, PUB_CAP) }));
     const open = openObligations(s).map((o) => ({ kind: 'obligation', id: o.id, rev: o.rev, text: String(o.statement || o.text || '').slice(0, PUB_CAP) }));
     const text = ok.map((c) => String(c.statement || '')).join('\n').slice(0, PUB_TOTAL);
     let budget = PUB_TOTAL;
-    const unverifiedParts = [...rest, ...open].map((u) => { const t = u.text.slice(0, budget); budget -= t.length; return { ...u, text: t }; });
+    const unverifiedParts = [...rest, ...open, ...trunc].map((u) => { const t = u.text.slice(0, budget); budget -= t.length; return { ...u, text: t }; });
     const refutedParts = refuted.map((u) => { const t = u.text.slice(0, Math.max(0, budget)); budget -= t.length; return { ...u, text: t }; });
     return { text, composedFrom: ok.map(entryOf), unverifiedParts, ...(refutedParts.length ? { refutedParts } : {}) };
   }
@@ -514,10 +587,10 @@
     && p.composedFrom.every((e) => isObj(e) && Object.keys(e).every((k) => ['claimId', 'rev', 'hash'].includes(k)) && typeof e.claimId === 'string' && Number.isSafeInteger(e.rev) && e.rev >= 1 && /^[0-9a-f]{8}$/.test(e.hash || ''))
     && (p.refutedParts === undefined || (Array.isArray(p.refutedParts) && p.refutedParts.every((u) => isObj(u) && Object.keys(u).every((k) => ['kind', 'id', 'rev', 'status', 'text'].includes(k)) && u.kind === 'claim' && typeof u.id === 'string' && Number.isSafeInteger(u.rev) && typeof u.text === 'string' && u.text.length <= PUB_CAP)))
     && p.unverifiedParts.reduce((n, u) => n + (u && typeof u.text === 'string' ? u.text.length : 0), 0) <= PUB_TOTAL
-    && p.unverifiedParts.every((u) => isObj(u) && Object.keys(u).every((k) => ['kind', 'id', 'rev', 'status', 'text'].includes(k)) && u.text.length <= PUB_CAP && ['claim', 'obligation'].includes(u.kind) && typeof u.id === 'string' && Number.isSafeInteger(u.rev) && typeof u.text === 'string' && (u.kind === 'obligation' || typeof u.status === 'string'))
+    && p.unverifiedParts.every((u) => isObj(u) && Object.keys(u).every((k) => ['kind', 'id', 'rev', 'status', 'text'].includes(k)) && u.text.length <= PUB_CAP && ['claim', 'obligation', 'conflict'].includes(u.kind) && typeof u.id === 'string' && Number.isSafeInteger(u.rev) && typeof u.text === 'string' && (u.kind !== 'claim' || typeof u.status === 'string'))
     && (p.level === undefined || LEVEL_ORDER.includes(p.level)) && (p.method === undefined || typeof p.method === 'string');
 
-  const api = Object.freeze({ openContradictions, FORMAT, OWNER_INPUT_MAX, PROCEDURE_MAX, STANDARDS, DEFAULT_STANDARD_KEY, INDEPENDENCE_ORDER, LEVEL_ORDER, independenceRank, levelRank, standardByKey, standardOf, isStandard, normStatement, isCounterexample, textHash, currentTaskVersion, lastOwnerResult, claimStands, entryOf, composePartial, isPublication, normalizeOwnerInput, KnowledgeError, refusalId, applyDelta, applyTaskVersion, fold, emptyState, openObligations, pendingReassessment, partialBases, load, projection });
+  const api = Object.freeze({ openContradictions, FORMAT, EVIDENCE_CONTRACT, coversOf, OWNER_INPUT_MAX, PROCEDURE_MAX, STANDARDS, DEFAULT_STANDARD_KEY, INDEPENDENCE_ORDER, LEVEL_ORDER, independenceRank, levelRank, standardByKey, standardOf, isStandard, normStatement, isCounterexample, textHash, currentTaskVersion, lastOwnerResult, claimStands, entryOf, composePartial, isPublication, normalizeOwnerInput, KnowledgeError, refusalId, applyDelta, applyTaskVersion, fold, emptyState, openObligations, pendingReassessment, partialBases, load, projection });
   root.TheCycleKnowledge = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

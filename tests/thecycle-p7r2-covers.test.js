@@ -6,7 +6,9 @@ const K = require('../disput/thecycle/knowledge.js');
 const policyApi = require('../disput/thecycle/circle-policy.js');
 
 const basis = (id, cycle, kind, ref = {}, extra = {}) => ({ id, kind, ref: { cycleId: cycle, runId: 'r' + cycle, eventId: 'e', ...ref }, provenance: { model: 'M', role: 'work' }, ...extra });
-const rec = (cycleId, knowledge, verdict, claimRef, claim) => ({ fresh: true, cycleId, pipelineRef: 'p:verify:c' + (cycleId - 1), decision: { detail: { verificationRecord: { verdict, claimRef, independence: 'DIFFERENT_MODEL', claim } } }, knowledge });
+// P7-R3: запись проверки несёт набор результатов с covers проверенной ревизии (covers по умолчанию — o1).
+const covSet = (claimRef, covers) => { const m = /^(.+)@(\d+)$/.exec(claimRef || ''); return m ? { taskVersion: 1, claims: [{ id: m[1], rev: Number(m[2]), covers }], obligations: [] } : undefined; };
+const rec = (cycleId, knowledge, verdict, claimRef, claim, covers = ['o1']) => ({ fresh: true, cycleId, pipelineRef: 'p:verify:c' + (cycleId - 1), decision: { detail: { verificationRecord: { verdict, claimRef, independence: 'DIFFERENT_MODEL', claim, coverageSet: covSet(claimRef, covers) } } }, knowledge });
 const code = (fn) => { try { fn(); } catch (e) { return e.code; } return null; };
 const T = 'A верно';
 const o1 = { id: 'o1', rev: 1, requirementRef: 'R1', status: 'OPEN' };
@@ -15,8 +17,8 @@ const close = (id, rev, refs) => ({ id, rev, status: 'CLOSED', closeBasisRefs: r
 const fold = (...p) => K.fold(p);
 // k1 SUPPORTED по проверке; covers задаётся параметром; обязательства o1, o2 открыты.
 const c1 = (covers) => rec(1, { bases: [basis('b1', 1, 'EXPERT_CONFIRMATION', { claimId: 'k1' })], obligations: [o1, o2],
-  claims: [{ id: 'k1', rev: 1, statement: T, status: 'SUPPORTED', basisRefs: ['b1'], ...(covers ? { covers } : {}) }] }, 'VERIFIED', 'k1@1', T);
-const closeBy = (ref, id = 'o1') => (rec(2, { bases: [basis('b2', 2, 'EXPERT_CONFIRMATION', ref)], obligations: [close(id, 2, ['b2'])] }, 'VERIFIED', 'k1@1', T));
+  claims: [{ id: 'k1', rev: 1, statement: T, status: 'SUPPORTED', basisRefs: ['b1'], ...(covers ? { covers } : {}) }] }, 'VERIFIED', 'k1@1', T, covers || []);
+const closeBy = (ref, id = 'o1', covers = ['o1']) => (rec(2, { bases: [basis('b2', 2, 'EXPERT_CONFIRMATION', ref)], obligations: [close(id, 2, ['b2'])] }, 'VERIFIED', 'k1@1', T, covers));
 
 test('P4-R2: закрытие без covers отклоняется (даже с obligationId и claimId)', () => {
   assert.equal(code(() => fold(c1(), closeBy({ obligationId: 'o1' }))), 'KNOWLEDGE_NO_BASIS');
@@ -30,7 +32,7 @@ test('P4-R2: covers на другое обязательство отклоня�
 test('P4-R2: covers на это обязательство закрывает; одно утверждение может покрывать несколько', () => {
   assert.equal(fold(c1(['o1']), closeBy({ claimId: 'k1' })).obligations.o1.status, 'CLOSED');
   assert.equal(fold(c1(['o1']), closeBy({ claimRef: 'k1@1' })).obligations.o1.status, 'CLOSED');
-  const both = fold(c1(['o1', 'o2']), closeBy({ claimId: 'k1' }), rec(3, { bases: [basis('b3', 3, 'EXPERT_CONFIRMATION', { claimId: 'k1' })], obligations: [close('o2', 2, ['b3'])] }, 'VERIFIED', 'k1@1', T));
+  const both = fold(c1(['o1', 'o2']), closeBy({ claimId: 'k1' }, 'o1', ['o1', 'o2']), rec(3, { bases: [basis('b3', 3, 'EXPERT_CONFIRMATION', { claimId: 'k1' })], obligations: [close('o2', 2, ['b3'])] }, 'VERIFIED', 'k1@1', T, ['o1', 'o2']));
   assert.deepEqual([both.obligations.o1.status, both.obligations.o2.status], ['CLOSED', 'CLOSED']);
 });
 test('P4-R2: covers должен быть списком непустых уникальных строк', () => {
@@ -62,6 +64,6 @@ test('P4-R2: смена ревизии при том же тексте без н
   const viaOld = rec(3, { bases: [basis('b3', 3, 'EXPERT_CONFIRMATION', { claimId: 'k1' })], obligations: [close('o2', 2, ['b3'])] }, 'VERIFIED', 'k1@1', T);
   assert.equal(code(() => fold(c1(['o1']), rev2, viaOld)), 'KNOWLEDGE_NO_BASIS');
   // проверка именно новой ревизии (k1@2) закрывает, если ревизия подкреплена новой записью проверки
-  const v2 = rec(3, { bases: [basis('b3', 3, 'EXPERT_CONFIRMATION', { claimId: 'k1' })], claims: [{ id: 'k1', rev: 3, statement: T, status: 'SUPPORTED', basisRefs: ['b3'], covers: ['o1', 'o2'] }], obligations: [close('o2', 2, ['b3'])] }, 'VERIFIED', 'k1@3', T);
+  const v2 = rec(3, { bases: [basis('b3', 3, 'EXPERT_CONFIRMATION', { claimId: 'k1' })], claims: [{ id: 'k1', rev: 3, statement: T, status: 'SUPPORTED', basisRefs: ['b3'], covers: ['o1', 'o2'] }], obligations: [close('o2', 2, ['b3'])] }, 'VERIFIED', 'k1@3', T, ['o1', 'o2']);
   assert.equal(fold(c1(['o1']), rev2, v2).obligations.o2.status, 'CLOSED');
 });

@@ -23,7 +23,7 @@ test('P1-R2: конкретный контрпример принят и сох�
   assert.deepEqual(r.checks[0].counterexample, CX);
 });
 test('P1-R2: формулы отсутствия подтверждения — не контрпример', () => {
-  for (const f of ['Не удалось подтвердить равенство', 'Недостаточно данных', 'Не подтверждено', 'Не выполнен расчёт', 'Не могу проверить', 'Нет данных', 'Unable to verify', 'Cannot verify this', 'Not verified']) {
+  for (const f of ['Не удалось подтвердить равенство', 'Недостаточно данных', 'Не подтверждено', 'Не могу проверить', 'Нет данных', 'Unable to verify', 'Cannot verify this', 'Not verified']) {
     for (const cx of [{ ...CX, actual: f }, { ...CX, expected: f }, { ...CX, input: f }]) {
       assert.equal(parseVerification(ans([fail('расчёт', cx)]), opt).verdict, 'INSUFFICIENT', f);
     }
@@ -38,11 +38,14 @@ test('P1-R2: expected равен actual (после trim, пробелов и р
   }
 });
 test('P1-R2: формула отсутствия подтверждения в любом месте evidence — не контрпример', () => {
-  for (const ev of ['Расчёт по таблице: не удалось подтвердить значение', 'Итог: недостаточно данных для вывода', 'результат unable to reproduce при n=4', 'Проверка не подтверждена независимо']) {
+  for (const ev of ['Расчёт по таблице: не удалось подтвердить значение', 'Итог: недостаточно данных для вывода']) {
     const r = parseVerification(ans([fail(ev, CX)]), opt);
     assert.notEqual(r.verdict, 'CONTRADICTED', ev);
   }
   assert.equal(K.isCounterexample({ result: 'FAIL', evidence: 'при n=4 равенство неверно', counterexample: CX }), true);
+  // обычные слова внутри данных формулой не считаются
+  for (const ev of ['результат unable to parse input при n=4', 'условие не выполнено в строке 3', 'условие не выполнен для n=4']) assert.equal(K.isCounterexample({ result: 'FAIL', evidence: ev, counterexample: CX }), true, ev);
+  assert.equal(K.isCounterexample({ result: 'FAIL', counterexample: { input: 'unable to parse', expected: 'ошибка: не выполнен вход', actual: 'ok' } }), true);
 });
 test('P1-R2: counterexample не объект с input, expected, actual или с пустым полем — не контрпример', () => {
   for (const cx of ['  ', 5, 'При n=4 получено 16', { input: 'x' }, { input: 'x', expected: '1', actual: ' ' }, { input: '', expected: '1', actual: '2' }, [], null])
@@ -83,4 +86,16 @@ test('P1-R2: REFUTED обосновывает только FAIL с counterexampl
   for (const checks of [[{ id: 'p1', result: 'FAIL', evidence: 'при n=4 неверно' }], [{ id: 'p1', result: 'FAIL', evidence: 'e', counterexample: { input: 'x=2', expected: '4', actual: 'не удалось подтвердить' } }]])
     assert.equal(code(() => K.fold([cand, { ...rec(2, 'CONTRADICTED', checks), fresh: true }])), 'KNOWLEDGE_WEAK_BASIS');
   assert.equal(code(() => K.fold([cand, { ...rec(2, 'CONTRADICTED', [{ id: 'p1', result: 'FAIL', evidence: 'e', counterexample: { input: 'x=2', expected: '4', actual: '3' } }]), fresh: true }])), null);
+});
+test('ревью 2 (2): формулы отсутствия подтверждения в любом месте любого поля отклоняются; данные без проверочного глагола допустимы', () => {
+  const bad = ['не удалось получить результат', 'нет данных о результате', 'Проверка не выполнена', 'не могу воспроизвести', '15 (не удалось проверить)', '15 — не удалось проверить',
+    'не удаётся проверить', 'cannot be verified', 'it cannot verify the result', 'unable to confirm', 'not verified', 'значение 15, could not reproduce', 'Результат: not able to obtain'];
+  for (const v of bad) {
+    assert.equal(K.isCounterexample({ result: 'FAIL', evidence: v, counterexample: CX }), false, 'evidence: ' + v);
+    for (const f of ['input', 'expected', 'actual']) assert.equal(K.isCounterexample({ result: 'FAIL', evidence: 'ok', counterexample: { ...CX, [f]: v } }), false, f + ': ' + v);
+  }
+  for (const v of ['unable to parse input', 'условие не выполнено в строке 3', 'cannot divide by zero', 'нет данных в таблице за 2020']) {
+    assert.equal(K.isCounterexample({ result: 'FAIL', evidence: v, counterexample: CX }), true, 'evidence: ' + v);
+    assert.equal(K.isCounterexample({ result: 'FAIL', evidence: 'ok', counterexample: { ...CX, actual: v } }), true, 'actual: ' + v);
+  }
 });

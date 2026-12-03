@@ -6,7 +6,7 @@ const K = require('../disput/thecycle/knowledge.js');
 const basis = (id, cycle, kind = 'MODEL_ANSWER', extra = {}) => ({ id, kind, ref: { cycleId: cycle, runId: 'r' + cycle, eventId: 'e' }, provenance: { model: 'M', role: 'work' }, ...extra });
 const pk = (cycleId, knowledge) => ({ cycleId, knowledge });
 // Пакет цикла роли verify с записью вердикта: только на такие циклы может ссылаться сильное основание (F1).
-const pkv = (cycleId, knowledge, verdict = 'VERIFIED', claimRef = 'k1@1', independence = 'FRESH_TAB_OTHER_MODEL') => ({ fresh: true, cycleId, pipelineRef: 'p:verify:c' + (cycleId - 1), decision: { detail: { verificationRecord: { verdict, claimRef, independence, claim: knowledge?.claims?.[0]?.statement || 'A верно', checks: [{ id: 'p1', result: verdict === 'CONTRADICTED' ? 'FAIL' : 'PASS', evidence: 'контрпример', ...(verdict === 'CONTRADICTED' ? { counterexample: { input: '1', expected: 'A', actual: 'B' } } : {}) }] } } }, knowledge });
+const pkv = (cycleId, knowledge, verdict = 'VERIFIED', claimRef = 'k1@1', independence = 'FRESH_TAB_OTHER_MODEL') => ({ fresh: true, cycleId, pipelineRef: 'p:verify:c' + (cycleId - 1), decision: { detail: { verificationRecord: { verdict, claimRef, independence, claim: knowledge?.claims?.[0]?.statement || 'A верно', coverageSet: { taskVersion: 1, claims: [{ id: 'k1', rev: Number((/@(\d+)$/.exec(claimRef) || [])[1]) || 1, covers: ['o1'] }], obligations: [] }, checks: [{ id: 'p1', result: verdict === 'CONTRADICTED' ? 'FAIL' : 'PASS', evidence: 'контрпример', ...(verdict === 'CONTRADICTED' ? { counterexample: { input: '1', expected: 'A', actual: 'B' } } : {}) }] } } }, knowledge });
 const code = (fn) => { try { fn(); } catch (e) { return e.code; } return null; };
 
 const c1 = pkv(1, {

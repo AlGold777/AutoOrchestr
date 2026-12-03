@@ -120,6 +120,39 @@ test('P3: полнота, выданная для набора без прове
   assert.equal(r.state.lastDecision.reason, 'PARTIAL_COMPLETE');
 });
 
+test('ревью 2 (3): coverageSet без covers у утверждения с covers — «старый формат», а не «не входит в набор»; без covers у утверждения без covers — сверка проходит', async () => {
+  const kn = { claims: [{ id: 'k3', rev: 1, statement: 'без покрытия', status: 'CANDIDATE', basisRefs: [] }, { id: 'k1', rev: 1, statement: 'x=1', status: 'CANDIDATE', basisRefs: [], dependsOn: ['k3:1'] }, { id: 'k2', rev: 1, statement: 'список целиком', status: 'CANDIDATE', basisRefs: [], dependsOn: ['k3:1'] }] };
+  const v = json({ action: 'VERIFY', reason: 'r', refs: [REF], claim: 'x=1', procedure: proc, knowledge: kn });
+  const sup = { bases: [{ id: 'b2', kind: 'EXPERT_CONFIRMATION', ref: { cycleId: 3, step: 1, model: 'Claude' }, provenance: { model: 'Claude', role: 'verify' } }], claims: [{ id: 'k1', rev: 2, statement: 'x=1', status: 'SUPPORTED', basisRefs: ['b2'], dependsOn: ['k3:1'] }] };
+  const complete = json({ action: 'COMPLETE', reason: 'ok', refs: [REF], verifies: 'k1', knowledge: sup });
+  const run = async (ids) => {
+    const wrap = (store) => {
+      const out = {};
+      for (const k of Object.keys(store)) out[k] = typeof store[k] === 'function' ? store[k].bind(store) : store[k];
+      out.getPacket = async (...a) => {
+        const p = await store.getPacket(...a);
+        if (!p?.decision?.detail?.verificationRecord) return p;
+        const q = JSON.parse(JSON.stringify(p));
+        for (const c of q.decision.detail.verificationRecord.coverageSet.claims) if (ids.includes(c.id)) { delete c.covers; delete c.dependsOn; }
+        return q;
+      };
+      return out;
+    };
+    const x = await fixture({ models: MODELS, workSchema: work, analystAnswers: [v, complete], verifierAnswers: [ans('VERIFIED', [PASS], COV)], storeWrap: wrap });
+    return x.runner.start({ task: 'Solve', maxCalls: 20 });
+  };
+  for (const ids of [['k1'], ['k2']]) {
+    const r = await run(ids);
+    const errs = JSON.stringify(r.state.lastDecision.detail?.errors || []);
+    assert.equal(r.state.lastDecision.reason, 'PARTIAL_COMPLETE', ids.join() + errs);
+    assert.match(errs, /старый формат coverageSet, нужна повторная проверка/, ids.join());
+    assert.doesNotMatch(errs, /не входит в набор/, ids.join());
+  }
+  // поле отсутствует и у утверждения пусто (k3): причина «старый формат» не возникает
+  const r3 = await run(['k3']);
+  assert.doesNotMatch(JSON.stringify(r3.state.lastDecision.detail?.errors || []), /старый формат coverageSet/);
+});
+
 // ---------- P5 ----------
 const cl = (id, status, extra = {}) => ({ id, rev: 1, statement: 'текст ' + id, status, basisRefs: [], ...extra });
 test('P5: composePartial — проверенное, SUPPORTED непроверенное, REFUTED, CANDIDATE/DISPUTED, needsReassessment; ничего не теряется', () => {

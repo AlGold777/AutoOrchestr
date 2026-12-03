@@ -530,7 +530,7 @@
       if (!isObj(rec) || Object.keys(rec).some((key) => !keys.includes(key)) || !VERDICTS.includes(rec.verdict) ||
           typeof rec.claim !== 'string' || !Array.isArray(rec.procedure) || !Array.isArray(rec.checks) ||
           (rec.taskVersion !== undefined && !(Number.isSafeInteger(rec.taskVersion) && rec.taskVersion >= 1)) ||
-          (rec.level !== undefined && typeof rec.level !== 'string') || (rec.standardVersion !== undefined && !(Number.isSafeInteger(rec.standardVersion) && rec.standardVersion >= 1)) || typeof rec.independence !== 'string' || (rec.coverage !== undefined && !['PASS', 'FAIL', 'NOT_CHECKED'].includes(rec.coverage)) || (rec.coverageEvidence !== undefined && typeof rec.coverageEvidence !== 'string') || (rec.coverageSet !== undefined && !(isObj(rec.coverageSet) && Number.isSafeInteger(rec.coverageSet.taskVersion) && Array.isArray(rec.coverageSet.claims) && rec.coverageSet.claims.length <= 40 && Array.isArray(rec.coverageSet.obligations) && rec.coverageSet.obligations.length <= 40)) || (rec.requestSource !== undefined && !(isObj(rec.requestSource) && rec.requestSource.event === 'DISPATCH_PROMPT' && typeof rec.requestSource.runId === 'string' && Number.isSafeInteger(rec.requestSource.cycleId) && typeof rec.requestSource.eventId === 'string' && typeof rec.requestSource.model === 'string' && /^[0-9a-f]{64}$/.test(rec.requestSource.sha256 || ''))) || (rec.method !== undefined && !['INDEPENDENT_REPRODUCTION', 'TARGETED_AUDIT'].includes(rec.method)) || (rec.scope !== undefined && !['CLAIM', 'TASK_COVERAGE'].includes(rec.scope)) || typeof rec.verifierModel !== 'string' || (rec.analystModel != null && typeof rec.analystModel !== 'string') || jsonSize(rec) > DETAIL_JSON_MAX) throw fail('INVALID_DECISION_DETAIL');
+          (rec.level !== undefined && typeof rec.level !== 'string') || (rec.standardVersion !== undefined && !(Number.isSafeInteger(rec.standardVersion) && rec.standardVersion >= 1)) || typeof rec.independence !== 'string' || (rec.coverage !== undefined && !['PASS', 'FAIL', 'NOT_CHECKED'].includes(rec.coverage)) || (rec.coverageEvidence !== undefined && typeof rec.coverageEvidence !== 'string') || (rec.coverageSet !== undefined && !(isObj(rec.coverageSet) && Number.isSafeInteger(rec.coverageSet.taskVersion) && Array.isArray(rec.coverageSet.claims) && rec.coverageSet.claims.length <= 40 && Array.isArray(rec.coverageSet.obligations) && rec.coverageSet.obligations.length <= 40)) || (rec.requestSource !== undefined && !(isObj(rec.requestSource) && rec.requestSource.event === 'DISPATCH_PROMPT' && typeof rec.requestSource.runId === 'string' && Number.isSafeInteger(rec.requestSource.cycleId) && Number.isSafeInteger(rec.requestSource.procedureVersion) && rec.requestSource.procedureVersion >= 1 && typeof rec.requestSource.eventId === 'string' && typeof rec.requestSource.model === 'string' && /^[0-9a-f]{64}$/.test(rec.requestSource.sha256 || ''))) || (rec.method !== undefined && !['INDEPENDENT_REPRODUCTION', 'TARGETED_AUDIT'].includes(rec.method)) || (rec.scope !== undefined && !['CLAIM', 'TASK_COVERAGE'].includes(rec.scope)) || typeof rec.verifierModel !== 'string' || (rec.analystModel != null && typeof rec.analystModel !== 'string') || jsonSize(rec) > DETAIL_JSON_MAX) throw fail('INVALID_DECISION_DETAIL');
       return copy(rec);
     }
     // detail is a bounded record of why the policy chose the action: only these keys, bounded sizes.
@@ -600,15 +600,18 @@
     }
     const ownerBinding = (researchId) => read(async (s) => computeOwnerBinding(s, await mustState(s, researchId)));
 
-    async function decide(token, { expectedVersion, action, pipelineRef, reason, detail, finalStatus, verificationRecord, reevaluate = false, ownerInput, finalPublication } = {}) {
+    async function decide(token, { expectedVersion, action, pipelineRef, reason, detail, finalStatus, verificationRecord, reevaluate = false, ownerInput, finalPublication, acceptTruncation } = {}) {
       if (!['CONTINUE', 'PAUSE', 'COMPLETE', 'RESUME'].includes(action)) throw fail('INVALID_DECISION');
       // P3: дельта знаний идёт отдельно от детали решения и записывается в пакет вместе с решением.
       let knowledgeDelta;
       if (isObj(detail) && detail.knowledge !== undefined) { const { knowledge, ...rest } = detail; knowledgeDelta = knowledge; detail = rest; }
       const cleanedDetail = cleanDetail(detail);
       // S1: ввод владельца проверяется до любого изменения; только при продолжении.
-      const input = knowledgeApi()?.normalizeOwnerInput(ownerInput) || null;
-      if (input && action !== 'RESUME') throw Object.assign(new Error('CIRCLE_INPUT_INVALID'), { code: 'CIRCLE_INPUT_INVALID' });
+      const input0 = knowledgeApi()?.normalizeOwnerInput(ownerInput) || null;
+      // Review 2 (4): ввод {acceptTruncation: true} — не запись владельца, а то же принятие усечения; пишется только при паузе CONFLICT_OUT_OF_CONTEXT (ниже), иначе игнорируется.
+      const input = input0 && input0.acceptTruncation ? null : input0;
+      const wantTrunc = acceptTruncation === true || input0?.acceptTruncation === true;
+      if (input0 && action !== 'RESUME') throw Object.assign(new Error('CIRCLE_INPUT_INVALID'), { code: 'CIRCLE_INPUT_INVALID' });
       if (finalPublication !== undefined && (finalStatus === undefined || !knowledgeApi()?.isPublication(finalPublication))) throw fail('INVALID_FINAL_STATUS');
       if (finalStatus !== undefined && (!FINAL_STATUSES.includes(finalStatus) || action !== 'COMPLETE' ||
           (finalStatus === 'VERIFIED_SOLUTION' && verificationRecord !== true))) throw fail('INVALID_FINAL_STATUS');
@@ -617,6 +620,17 @@
         checkVersion(state, expectedVersion);
         // S4: вывод владельца (и метод) без привязки к утверждению не принимается вовсе, до любого изменения.
         const binding = input && !input.newTask ? await computeOwnerBinding(s, state) : null;
+        // P7-R3 (P0-3): решение владельца относится к существующему открытому противоречию; иначе ввод отклоняется до любого изменения.
+        let decisionRevs = null;
+        if (input?.decision) {
+          const K0 = knowledgeApi();
+          const all0 = (await request(s.packets.getAll())).filter((p) => p.researchId === state.researchId);
+          let folded0 = null;
+          try { folded0 = K0.fold(all0, state.taskVersions || [], state.ownerEvidence || []); } catch (error) { if (!str(error?.code) || !/^KNOWLEDGE_/.test(error.code)) throw error; }
+          const k0 = folded0 && folded0.contradictions[input.contradictionId];
+          if (!k0 || k0.status !== 'OPEN') throw Object.assign(new Error('CIRCLE_INPUT_INVALID'), { code: 'CIRCLE_INPUT_INVALID' });
+          decisionRevs = Object.fromEntries(k0.claimRefs.map((id) => [id, folded0.claims[id].rev]));
+        }
         if (input?.result && !binding) throw Object.assign(new Error('CIRCLE_INPUT_INVALID'), { code: 'CIRCLE_INPUT_INVALID' });
         if (state.activeRunId || !['EVALUATE', 'READY', 'PAUSED'].includes(state.phase)) throw fail('DECISION_NOT_ALLOWED');
         if (action === 'CONTINUE' && state.stopRequested) throw fail('STOP_REQUESTED');
@@ -636,7 +650,7 @@
               delete packet.decision;
               // Дельта пересчитывается вместе с решением; прежняя не теряется, а уходит в историю пакета.
               if (packet.knowledge || packet.knowledgeRejected) packet.knowledgeHistory = [...(packet.knowledgeHistory || []), { decisionIndex: (packet.decisionHistory || []).length - 1, knowledge: packet.knowledge || null, knowledgeRejected: packet.knowledgeRejected || null }];
-              delete packet.knowledge; delete packet.knowledgeRejected;
+              delete packet.knowledge; delete packet.knowledgeRejected; delete packet.evidenceContractVersion;
               await request(s.packets.put(packet));
             }
             resumeTo = 'EVALUATE';
@@ -655,9 +669,15 @@
           } else {
             const evidence = state.ownerEvidence || [];
             const entry = { basisId: 'owner-' + (evidence.length + 1), taskVersion: versions.length ? versions[versions.length - 1].taskVersion : 1, text: input.text, cycleId: state.lastCommittedPacket, stateVersion: state.stateVersion };
+            if (input.decision) Object.assign(entry, { decision: input.decision, contradictionId: input.contradictionId, revs: decisionRevs });
             if (binding) Object.assign(entry, binding, { result: input.result, ...(input.procedureRef ? { procedureRef: input.procedureRef } : {}) });
             state.ownerEvidence = [...evidence, entry];
           }
+        }
+        // P7-R3: принятие усечения пишется только при паузе CONFLICT_OUT_OF_CONTEXT, отдельной записью, и не мешает вводу владельца.
+        if (wantTrunc && action === 'RESUME' && state.phase === 'PAUSED' && state.lastDecision?.reason === 'CONFLICT_OUT_OF_CONTEXT') {
+          const evidence = state.ownerEvidence || [], versions = state.taskVersions || [];
+          state.ownerEvidence = [...evidence, { basisId: 'owner-' + (evidence.length + 1), taskVersion: versions.length ? versions[versions.length - 1].taskVersion : 1, text: 'Владелец принял усечение контекста с конфликтом первичного ответа: конфликт не разрешён.', cycleId: state.lastCommittedPacket, stateVersion: state.stateVersion, decision: 'ACCEPT_TRUNCATION' }];
         }
         if (state.phase === 'EVALUATE' && state.lastCommittedPacket !== null) {
           const packet = await request(s.packets.get([state.researchId, state.lastCommittedPacket]));
@@ -671,6 +691,8 @@
               const all = (await request(s.packets.getAll())).filter((p) => p.researchId === state.researchId && p.cycleId !== packet.cycleId);
               K.fold([...all, { cycleId: packet.cycleId, fresh: true, knowledge: { knowledgeFormat: K.FORMAT, ...knowledgeDelta } }], state.taskVersions, state.ownerEvidence);
               packet.knowledge = { knowledgeFormat: K.FORMAT, ...copy(knowledgeDelta) };
+              // P7-R3 (P1-2): версия доказательного контракта пакета; с ней K.load/fold применяют строгие правила.
+              packet.evidenceContractVersion = K.EVIDENCE_CONTRACT;
             } catch (error) {
               if (!str(error?.code) || !/^KNOWLEDGE_/.test(error.code)) throw error;
               packet.knowledgeRejected = { code: error.code, message: String(error.message).slice(0, 300) };

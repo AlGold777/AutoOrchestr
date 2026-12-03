@@ -453,7 +453,7 @@
           } catch (_) { reevaluate = false; }
         }
         let next;
-        try { next = await store.decide(fence, { expectedVersion: state.stateVersion, action: 'RESUME', ...(reevaluate ? { reevaluate } : {}), ...(ownerInput ? { ownerInput } : {}) }); }
+        try { next = await store.decide(fence, { expectedVersion: state.stateVersion, action: 'RESUME', ...(reevaluate ? { reevaluate } : {}), ...(ownerInput ? { ownerInput } : {}), ...(options?.acceptTruncation === true ? { acceptTruncation: true } : {}) }); }
         catch (error) { await releaseIfSettled(state); throw error; }
         return result(next, 'RESUMED');
       } finally { busy = false; }

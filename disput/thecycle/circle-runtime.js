@@ -513,12 +513,17 @@ async function drive({id,store,controller,observedGate,loadPipeline,schema,sessi
  }
  // Human-started continuation of a saved research after Stop, a pause or a page reload (mode: resume | abandon | close).
  // The outcome of a request that was in flight is never guessed: it pauses for a human choice; nothing is resent.
+ const TRUNC_TEXT='Владелец принял усечение контекста с конфликтом первичного ответа: конфликт не разрешён.';
  async function recover(id,mode,onProgress=()=>{},maxCalls,newPromptChars,rawOwnerInput,acceptTruncation=false){
   if(running)throw Error('CIRCLE_ALREADY_RUNNING');
   if(typeof id!=='string'||!id||(maxCalls!==undefined&&(!pos(maxCalls)||maxCalls>10000))||
    (newPromptChars!==undefined&&(!pos(newPromptChars)||newPromptChars<2000)))throw Error('CIRCLE_INPUT_INVALID');
   // S1: ввод владельца проверяется до любого изменения (подъём лимита, F10, запись); только при продолжении.
-  const ownerInput=(root.TheCycleKnowledge||(typeof require==='function'?require('./knowledge.js'):null))?.normalizeOwnerInput(rawOwnerInput)||null;
+  // P7-R3 (P1-3): принятие усечения — постоянная запись владельца (ownerEvidence, decision ACCEPT_TRUNCATION) и событие журнала, а не только флажок возобновления.
+  let ownerInput=(root.TheCycleKnowledge||(typeof require==='function'?require('./knowledge.js'):null))?.normalizeOwnerInput(rawOwnerInput)||null;
+  // Принятие усечения не ввод владельца: оно действует только из паузы CONFLICT_OUT_OF_CONTEXT и сочетается с прежним вводом (результат, новая постановка).
+  const wantTrunc=mode==='resume'&&(acceptTruncation===true||ownerInput?.acceptTruncation===true);
+  if(ownerInput?.acceptTruncation)ownerInput=null;
   if(ownerInput&&mode!=='resume')throw Error('CIRCLE_INPUT_INVALID');
   const session={researchId:id,controller:null,stopRequested:false,bridgeRun:null};
   running=session;
@@ -537,6 +542,7 @@ async function drive({id,store,controller,observedGate,loadPipeline,schema,sessi
    let state=await store.load(id).catch(error=>{throw stored?error:Error('CIRCLE_RESEARCH_NOT_FOUND');});
    // Page storage may be gone (a research restored from the file backup): the state carries the same config.
    if(ownerInput&&state.phase!=='PAUSED')throw Error('CIRCLE_INPUT_INVALID');
+   const trunc=wantTrunc&&state.phase==='PAUSED'&&state.lastDecision?.reason==='CONFLICT_OUT_OF_CONTEXT';
    // S4: вывод и метод владельца принимаются только при привязке к утверждению; проверка до подъёма лимита.
    if(ownerInput?.result&&!(await store.ownerBinding(id)))throw Error('CIRCLE_INPUT_INVALID');
    const saved0=stored?.schema?stored:state.config;
@@ -555,7 +561,7 @@ async function drive({id,store,controller,observedGate,loadPipeline,schema,sessi
    const cfg={...saved,schemaUnverified,maxCallsPerCycle:wholeBudget?(raise?maxCalls:state.budget.maxCalls):saved.maxCallsPerCycle,
     maxPromptChars:newPromptChars!==undefined?newPromptChars:pos(saved.maxPromptChars)?saved.maxPromptChars:48000,
     // P7-R2 (P6): выход из паузы CONFLICT_OUT_OF_CONTEXT при тех же лимитах: владелец принимает усечение (только на это возобновление).
-    acceptTruncation:mode==='resume'&&acceptTruncation===true};
+    acceptTruncation:trunc};
    // F10: the owner changed the prompt limit at Resume; it stays for the next continuations.
    if(newPromptChars!==undefined&&newPromptChars!==saved.maxPromptChars)await storage.set({[key(id)]:{...saved,maxPromptChars:newPromptChars}});
    await emit('RESEARCH_RESUME',{mode,state});
@@ -646,7 +652,9 @@ async function drive({id,store,controller,observedGate,loadPipeline,schema,sessi
       state=await store.load(id);
       if(state.backupRequiredCycleId!=null)return await finish();
      }
-     await record(await controller.resume(id,ownerInput?{ownerInput}:{}));
+     await record(await controller.resume(id,{...(ownerInput?{ownerInput}:{}),...(trunc?{acceptTruncation:true}:{})}));
+     // Review 2 (4): событие — только после успешного решения; запись ACCEPT_TRUNCATION уже в состоянии.
+     if(trunc)await emit('CONFLICT_TRUNCATION_ACCEPTED',{state:await store.load(id),reason:TRUNC_TEXT});
     }
    }
    await drive({id,store,controller,observedGate,loadPipeline:parts.loadPipeline,schema:cfg.schema,session,record,emit});
