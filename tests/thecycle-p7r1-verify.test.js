@@ -287,3 +287,29 @@ test('P7-R5: через controller.closePartial REFUTED попадает в fina
   assert.ok(!pub.unverifiedParts.some((u) => u.id === 'k2'));
   assert.ok(pub.unverifiedParts.some((u) => u.id === 'k3'), 'CANDIDATE остаётся в «Не проверено»');
 });
+
+test('P7-R5.1: бюджет публикации — REFUTED не теряет текст при заполнении unverifiedParts; PUB_CAP/PUB_TOTAL соблюдаются; isPublication проходит', () => {
+  const big = (id, status, ch) => ({ id, rev: 1, statement: ch.repeat(4000), status, basisRefs: [] });
+  const mk = (cs) => ({ taskVersion: 1, needsReassessment: [], obligations: {}, claims: Object.fromEntries(cs.map((c) => [c.id, c])) });
+  const total = (p) => [...p.unverifiedParts, ...(p.refutedParts || [])].reduce((n, u) => n + u.text.length, 0);
+  // 51 непроверенное по 4000 + одно REFUTED (последнее по id)
+  const cs = [...Array.from({ length: 51 }, (_, i) => big('a' + String(i).padStart(2, '0'), 'CANDIDATE', 'c')), big('z1', 'REFUTED', 'r')];
+  for (const ids of [undefined, new Set()]) {
+    const p = K.composePartial(mk(cs), [], 1, ids);
+    assert.equal(p.refutedParts.length, 1);
+    assert.equal(p.refutedParts[0].text.length, 4000, 'REFUTED без потери текста');
+    assert.equal(p.unverifiedParts.length, 51, 'ни одна запись не потеряна');
+    assert.ok(total(p) <= 200000);
+    assert.ok(K.isPublication(p));
+  }
+  // несколько REFUTED и CANDIDATE при ограниченном бюджете: 60 REFUTED по 4000 (больше половины бюджета) и 60 CANDIDATE
+  const many = [...Array.from({ length: 60 }, (_, i) => big('r' + String(i).padStart(2, '0'), 'REFUTED', 'r')), ...Array.from({ length: 60 }, (_, i) => big('c' + String(i).padStart(2, '0'), 'CANDIDATE', 'c'))];
+  const p = K.composePartial(mk(many), [], 1);
+  assert.equal(p.refutedParts.length, 60);
+  assert.ok(p.refutedParts.every((u) => u.text.length > 0 && u.text.length <= 4000 && u.status === 'REFUTED'), 'у REFUTED нет пустого текста, статусы сохранены');
+  assert.equal(p.unverifiedParts.length, 60);
+  assert.ok(p.unverifiedParts.every((u) => u.status === 'CANDIDATE'));
+  assert.ok(total(p) <= 200000);
+  assert.ok(K.isPublication(p));
+  assert.deepEqual(p, K.composePartial(mk(many), [], 1), 'детерминированно');
+});

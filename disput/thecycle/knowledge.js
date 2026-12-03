@@ -591,16 +591,22 @@
       .map((k) => { const ev = [...(ownerEvidence || [])].reverse().find((e) => e && e.decision === 'ACCEPT_LIMIT' && e.contradictionId === k.id); return { kind: 'contradiction', id: k.id, rev: k.rev, text: ('Принято ограничение, противоречие не разрешено: ' + (k.claimRefs || []).join(', ') + (ev && ev.text ? '. ' + ev.text : '')).slice(0, PUB_CAP) }; });
     const open = openObligations(s).map((o) => ({ kind: 'obligation', id: o.id, rev: o.rev, text: String(o.statement || o.text || '').slice(0, PUB_CAP) }));
     const text = ok.map((c) => String(c.statement || '')).join('\n').slice(0, PUB_TOTAL);
-    let budget = PUB_TOTAL;
-    const unverifiedParts = [...rest, ...open, ...trunc, ...limits].map((u) => { const t = u.text.slice(0, budget); budget -= t.length; return { ...u, text: t }; });
-    const refutedParts = refuted.map((u) => { const t = u.text.slice(0, Math.max(0, budget)); budget -= t.length; return { ...u, text: t }; });
+    // P7-R5.1: глобального предела числа утверждений нет (200 записей — предел одной дельты), поэтому бюджет делится детерминированно:
+    // опровергнутые получают его первыми (не больше половины PUB_TOTAL, поровну при нехватке: непустое утверждение не остаётся без текста),
+    // остаток отдаётся непроверенным, которые усекаются по порядку.
+    const REF_BUDGET = PUB_TOTAL / 2;
+    const refTotal = refuted.reduce((n, u) => n + u.text.length, 0);
+    const share = refTotal > REF_BUDGET ? Math.max(1, Math.floor(REF_BUDGET / refuted.length)) : PUB_CAP;
+    const refutedParts = refuted.map((u) => ({ ...u, text: u.text.slice(0, share) }));
+    let budget = PUB_TOTAL - refutedParts.reduce((n, u) => n + u.text.length, 0);
+    const unverifiedParts = [...rest, ...open, ...trunc, ...limits].map((u) => { const t = u.text.slice(0, Math.max(0, budget)); budget -= t.length; return { ...u, text: t }; });
     return { text, composedFrom: ok.map(entryOf), unverifiedParts, ...(refutedParts.length ? { refutedParts } : {}) };
   }
   const PUB_KEYS = ['text', 'composedFrom', 'unverifiedParts', 'refutedParts', 'level', 'method'];
   const isPublication = (p) => isObj(p) && Object.keys(p).every((k) => PUB_KEYS.includes(k)) && typeof p.text === 'string' && p.text.length <= PUB_TOTAL && Array.isArray(p.composedFrom) && Array.isArray(p.unverifiedParts)
     && p.composedFrom.every((e) => isObj(e) && Object.keys(e).every((k) => ['claimId', 'rev', 'hash'].includes(k)) && typeof e.claimId === 'string' && Number.isSafeInteger(e.rev) && e.rev >= 1 && /^[0-9a-f]{8}$/.test(e.hash || ''))
     && (p.refutedParts === undefined || (Array.isArray(p.refutedParts) && p.refutedParts.every((u) => isObj(u) && Object.keys(u).every((k) => ['kind', 'id', 'rev', 'status', 'text'].includes(k)) && u.kind === 'claim' && typeof u.id === 'string' && Number.isSafeInteger(u.rev) && typeof u.text === 'string' && u.text.length <= PUB_CAP)))
-    && p.unverifiedParts.reduce((n, u) => n + (u && typeof u.text === 'string' ? u.text.length : 0), 0) <= PUB_TOTAL
+    && p.unverifiedParts.reduce((n, u) => n + (u && typeof u.text === 'string' ? u.text.length : 0), 0) + (p.refutedParts || []).reduce((n, u) => n + (u && typeof u.text === 'string' ? u.text.length : 0), 0) <= PUB_TOTAL
     && p.unverifiedParts.every((u) => isObj(u) && Object.keys(u).every((k) => ['kind', 'id', 'rev', 'status', 'text'].includes(k)) && u.text.length <= PUB_CAP && ['claim', 'obligation', 'conflict', 'contradiction'].includes(u.kind) && typeof u.id === 'string' && Number.isSafeInteger(u.rev) && typeof u.text === 'string' && (u.kind !== 'claim' || typeof u.status === 'string'))
     && (p.level === undefined || LEVEL_ORDER.includes(p.level)) && (p.method === undefined || typeof p.method === 'string');
 
