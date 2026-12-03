@@ -1,0 +1,79 @@
+Проверено:
+Число 91 не является простым и раскладывается на 7 × 13
+
+Не проверено:
+—
+
+{
+  "researchId": "circle-2eb2bd5a-6f55-46c4-9242-2fcdd17e79a8",
+  "phase": "COMPLETED",
+  "cycle": 15,
+  "budget": {
+    "maxCalls": 24,
+    "usedCalls": 17
+  },
+  "decision": {
+    "action": "PAUSE",
+    "reason": "PARTIAL_COMPLETE",
+    "stateVersion": 150,
+    "detail": {
+      "action": "COMPLETE",
+      "reason": "Ввод владельца owner-2 подтверждает k1@1 (91 = 7 × 13), позволяя перевести k1 в SUPPORTED и закрыть обязательство o1.",
+      "refs": [
+        "cycle=1 step=1 model=Gemini",
+        "cycle=1 step=1 model=DeepSeek"
+      ],
+      "errors": [
+        "лучшие кандидаты: k1 [SUPPORTED]"
+      ]
+    }
+  },
+  "pendingBackup": null,
+  "pauseReason": "OWNER_CLOSED_PARTIAL",
+  "lastDecision": {
+    "action": "COMPLETE",
+    "reason": "OWNER_CLOSED_PARTIAL",
+    "stateVersion": 152,
+    "detail": {
+      "action": "COMPLETE",
+      "reason": "Ввод владельца owner-2 подтверждает k1@1 (91 = 7 × 13), позволяя перевести k1 в SUPPORTED и закрыть обязательство o1.",
+      "refs": [
+        "cycle=1 step=1 model=Gemini",
+        "cycle=1 step=1 model=DeepSeek"
+      ],
+      "errors": [
+        "лучшие кандидаты: k1 [SUPPORTED]"
+      ]
+    }
+  },
+  "standard": {
+    "version": 1,
+    "level": "EXPERT_SUPPORTED",
+    "independence": "FRESH_TAB_OTHER_MODEL"
+  },
+  "finalStatus": "PARTIAL",
+  "finalPublication": {
+    "text": "Число 91 не является простым и раскладывается на 7 × 13",
+    "composedFrom": [
+      {
+        "claimId": "k1",
+        "rev": 2,
+        "hash": "0b4f90dc"
+      }
+    ],
+    "unverifiedParts": []
+  },
+  "lastOutcome": {
+    "outcome": "COMPLETED",
+    "phase": "COMPLETED",
+    "cycle": 15,
+    "reason": "OWNER_CLOSED_PARTIAL"
+  },
+  "result": [
+    "{\"action\":\"COMPLETE\",\"reason\":\"Ввод владельца owner-2 подтверждает k1@1 (91 = 7 × 13), позволяя перевести k1 в SUPPORTED и закрыть обязательство o1.\",\"refs\":[\"cycle=1 step=1 model=Gemini\",\"cycle=1 step=1 model=DeepSeek\"],\"verifies\":\"k1\",\"knowledge\":{\"bases\":[{\"id\":\"owner-2\",\"kind\":\"OWNER_EVIDENCE\",\"ref\":{\"cycleId\":11,\"claimId\":\"k1\"},\"provenance\":{\"role\":\"owner\"}}],\"claims\":[{\"id\":\"k1\",\"rev\":2,\"statement\":\"Число 91 не является простым и раскладывается на 7 × 13\",\"status\":\"SUPPORTED\",\"basisRefs\":[\"owner-2\"],\"covers\":[\"o1\"]}],\"obligations\":[{\"id\":\"o1\",\"rev\":2,\"requirementRef\":\"R1\",\"statement\":\"Определить, является ли число 91 простым, дать короткое доказательство и независимо проверить вывод другой моделью\",\"status\":\"CLOSED\",\"closeBasisRefs\":[\"owner-2\"]}],\"methods\":[{\"method\":\"Проверка делимости до sqrt(91), разложение на множители 7 × 13 и применение ввода владельца owner-2\",\"expected\":\"Подтвердить составность числа 91 и закрыть обязательство o1\",\"outcome\":\"Составность числа 91 (7 × 13) подтверждена, утверждение k1 переведено в статус SUPPORTED, обязательство o1 закрыто\"}]}}"
+  ],
+  "closeCopy": {
+    "verified": true,
+    "key": "thecycle-circle-2eb2bd5a-6f55-46c4-9242-2fcdd17e79a8-1796285075103-65"
+  }
+}

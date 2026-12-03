@@ -610,7 +610,10 @@
     const refutedParts = refuted.map((u) => { let n = Math.min(u.text.length, lo); if (spare > 0 && u.text.length > n) { n += 1; spare -= 1; } return fin(u, u.text.slice(0, n)); });
     let budget = PUB_TOTAL - refutedParts.reduce((n, u) => n + u.text.length, 0);
     const unverifiedParts = [...rest, ...open, ...trunc, ...limits].map((u) => { const t = u.text.slice(0, Math.max(0, budget)); budget -= t.length; return fin(u, t); });
-    return { text, composedFrom: ok.map(entryOf), unverifiedParts, ...(refutedParts.length ? { refutedParts } : {}) };
+    // P7-R6.2: происхождение решения владельца видно в публикации: утверждения, опирающиеся на вывод владельца, названы в method (это не независимая проверка).
+    const byOwner = ok.map((c) => { const o = lastOwnerResult(ownerEvidence, c.id, c.statement, tv); return o && o.result === 'PASS' ? c.id + ' (' + (o.basisId || o.id || 'owner') + ')' : null; }).filter(Boolean);
+    const method = byOwner.length ? ('Основание — вывод владельца, не независимая проверка: ' + byOwner.join(', ')).slice(0, PUB_CAP) : undefined;
+    return { text, composedFrom: ok.map(entryOf), unverifiedParts, ...(refutedParts.length ? { refutedParts } : {}), ...(method ? { method } : {}) };
   }
   const PUB_KEYS = ['text', 'composedFrom', 'unverifiedParts', 'refutedParts', 'level', 'method'];
   const isPublication = (p) => isObj(p) && Object.keys(p).every((k) => PUB_KEYS.includes(k)) && typeof p.text === 'string' && p.text.length <= PUB_TOTAL && Array.isArray(p.composedFrom) && Array.isArray(p.unverifiedParts)

@@ -89,3 +89,13 @@ test('R6.2: блок владельца подсказывает смену ст
   assert.match(text, /closeBasisRefs/);
   assert.match(text, /status SUPPORTED/);
 });
+
+test('R6.2: публикация называет вывод владельца основанием и не даёт VERIFIED_SOLUTION', () => {
+  const s = { taskVersion: 1, needsReassessment: [], obligations: {}, contradictions: {}, claims: { k1: { id: 'k1', rev: 2, statement: 'x=1', status: 'SUPPORTED' } } };
+  const ev = [{ basisId: 'owner-2', claimId: 'k1', claimRev: 2, claim: 'x=1', result: 'PASS', taskVersion: 1, text: 'ок' }];
+  const pub = K.composePartial(s, ev, 1);
+  assert.match(pub.method, /вывод владельца, не независимая проверка: k1 \(owner-2\)/);
+  assert.ok(K.isPublication(pub));
+  assert.equal(pub.level, undefined);
+  assert.equal(K.composePartial(s, [], 1).method, undefined);
+});
