@@ -1,0 +1,46 @@
+'use strict';
+// P7-R6.1: после KNOWLEDGE_REJECTED владелец может дать структурированный вывод по утверждению (привязка к id@rev).
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { fixture, json } = require('./thecycle-g3-fixture.js');
+const K = require('../disput/thecycle/knowledge.js');
+
+const REF = 'cycle=1 step=1 model=GPT';
+const kn = { claims: [{ id: 'k1', rev: 1, statement: 'x=1', status: 'CANDIDATE', basisRefs: [] }] };
+const wait = json({ action: 'WAIT_OWNER', reason: 'нужен ответ', refs: [REF], question: 'x=1 верно?', knowledge: kn, claimRef: 'k1@1' });
+const badComplete = json({ action: 'COMPLETE', reason: 'готово', refs: [REF], verifies: 'k1',
+  knowledge: { claims: [{ id: 'k1', rev: 2, statement: 'x=1', status: 'SUPPORTED', basisRefs: ['nope'] }] } });
+const okComplete = json({ action: 'WAIT_OWNER', reason: 'ок', refs: [REF], question: 'дальше?' });
+
+async function rejected() {
+  const x = await fixture({ models: ['GPT'], analystAnswers: [wait, badComplete, okComplete] });
+  const r = await x.runner.start({ task: 'Solve it', maxCalls: 20 });
+  assert.equal(r.state.lastDecision.reason, 'WAIT_OWNER');
+  const r2 = await x.runner.resume(r.researchId, { ownerInput: { text: 'принимаю' } });
+  return { x, r, r2 };
+}
+
+test('KNOWLEDGE_REJECTED несёт claimRef действующей ревизии и привязка владельца работает', async () => {
+  const { x, r, r2 } = await rejected();
+  const st = await x.store.load(r.researchId);
+  assert.equal(st.lastDecision.reason, 'KNOWLEDGE_REJECTED', JSON.stringify(r2.state?.lastDecision));
+  assert.equal(st.lastDecision.detail.claimRef, 'k1@1');
+  const b = await x.store.ownerBinding(r.researchId);
+  assert.deepEqual({ id: b.claimId, rev: b.claimRev }, { id: 'k1', rev: 1 });
+});
+
+test('вывод владельца после KNOWLEDGE_REJECTED пишется как OWNER_EVIDENCE с привязкой, не как VERIFIED', async () => {
+  const { x, r } = await rejected();
+  await x.runner.resume(r.researchId, { ownerInput: { text: 'Проверил вручную: x=1', result: 'PASS' } });
+  const st = await x.store.load(r.researchId);
+  const e = st.ownerEvidence.at(-1);
+  assert.equal(e.claimId, 'k1'); assert.equal(e.claimRev, 1); assert.equal(e.text, 'Проверил вручную: x=1');
+  assert.ok(!st.finalStatus || st.finalStatus !== 'VERIFIED_SOLUTION');
+});
+
+test('без вывода (только текст) привязки к утверждению нет; без KNOWLEDGE_REJECTED привязки нет', async () => {
+  const x = await fixture({ models: ['GPT'], analystAnswers: [json({ action: 'WAIT_OWNER', reason: 'r', refs: [REF], question: 'q?', knowledge: kn })] });
+  const r = await x.runner.start({ task: 'Solve it', maxCalls: 20 });
+  assert.equal(await x.store.ownerBinding(r.researchId), null);
+  await assert.rejects(() => x.runner.resume(r.researchId, { ownerInput: { text: 't', result: 'PASS' } }), /CIRCLE_INPUT_INVALID/);
+});

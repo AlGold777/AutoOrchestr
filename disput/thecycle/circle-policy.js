@@ -665,7 +665,11 @@ function createPolicy({registry,models=null,validateSchema=null,estimateCalls=nu
    if(K){
     let known;
     try{known=await K.load(store,state,state.lastCommittedPacket,{cycleId:state.lastCommittedPacket,delta:isObj(d.knowledge)?d.knowledge:{}});}
-    catch(e){if(/^KNOWLEDGE_/.test(e?.code))return {action:'PAUSE',reason:'KNOWLEDGE_REJECTED',detail:{...detail,errors:[String(e.message).slice(0,400)]}};throw e;}
+    catch(e){if(/^KNOWLEDGE_/.test(e?.code)){
+     // P7-R6.1: владелец может ответить по утверждению из verifies (id@rev действующей ревизии) — привязка к ранее принятому знанию, не к отклонённой дельте.
+     let claimRef;
+     try{const prior=await K.load(store,state,state.lastCommittedPacket);const pc=typeof d.verifies==='string'?prior.claims[d.verifies]:null;if(pc)claimRef=pc.id+'@'+pc.rev;}catch(_){}
+     return {action:'PAUSE',reason:'KNOWLEDGE_REJECTED',detail:{...detail,...(claimRef?{claimRef}:{}),errors:[String(e.message).slice(0,400)]}};}throw e;}
     knownState=known;knownClaims=known.claims;registryUsed=Object.keys(known.claims).length+Object.keys(known.obligations).length>0;
     const open=K.openObligations(known);
     if(open.length)return {action:'PAUSE',reason:'OBLIGATIONS_OPEN',detail:{...detail,errors:open.slice(0,30).map(o=>o.id)}};

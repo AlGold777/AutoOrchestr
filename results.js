@@ -9022,7 +9022,7 @@ document.addEventListener('click', (event) => {
             decision: result.packet?.decision, pendingBackup: result.state?.backupRequiredCycleId,
             pauseReason: result.pauseReason, lastDecision: result.lastDecision,
             // Вопрос аналитика владельцу виден рядом с полем ответа.
-            ownerQuestion: result.pauseReason === 'WAIT_OWNER' ? { question: result.lastDecision?.detail?.question, claimRef: result.lastDecision?.detail?.claimRef } : undefined,
+            ownerQuestion: ['WAIT_OWNER', 'KNOWLEDGE_REJECTED'].includes(result.pauseReason) && result.lastDecision?.detail?.claimRef ? { question: result.lastDecision?.detail?.question, claimRef: result.lastDecision?.detail?.claimRef } : undefined,
             standard: result.state?.standard, finalStatus: result.state?.finalStatus, finalPublication: result.state?.finalPublication,
             lastOutcome: result.outcomes?.at(-1), result: result.report?.answers, closeCopy: result.closeCopy
         });
@@ -9046,7 +9046,7 @@ document.addEventListener('click', (event) => {
         let circleOwnerShownRef = '';
         const showCircleResult = (result) => {
             // Вывод по утверждению — при вопросе WAIT_OWNER с claimRef; метод — ещё и при формальном стандарте (FORMALLY_VERIFIED).
-            const bound = result.pauseReason === 'WAIT_OWNER' && Boolean(result.lastDecision?.detail?.claimRef);
+            const bound = ['WAIT_OWNER', 'KNOWLEDGE_REJECTED'].includes(result.pauseReason) && Boolean(result.lastDecision?.detail?.claimRef);
             const resultRow = document.getElementById('circle-owner-result-row');
             const methodRow = document.getElementById('circle-owner-method-row');
             const claimNow = bound ? `${result.researchId || ''}|${result.lastDecision.detail.claimRef}` : '';

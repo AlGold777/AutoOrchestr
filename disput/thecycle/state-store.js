@@ -589,7 +589,7 @@
     // Одна функция для проверки ввода заранее (ownerBinding) и для записи (decide).
     async function computeOwnerBinding(s, state) {
       const K = knowledgeApi();
-      const ref = state.phase === 'PAUSED' && state.lastDecision?.reason === 'WAIT_OWNER' ? /^(.+)@(\d+)$/.exec(state.lastDecision?.detail?.claimRef || '') : null;
+      const ref = state.phase === 'PAUSED' && ['WAIT_OWNER', 'KNOWLEDGE_REJECTED'].includes(state.lastDecision?.reason) ? /^(.+)@(\d+)$/.exec(state.lastDecision?.detail?.claimRef || '') : null;
       if (!ref || !K) return null;
       try {
         const all = (await request(s.packets.getAll())).filter((p) => p.researchId === state.researchId);
