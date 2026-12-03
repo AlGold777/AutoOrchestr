@@ -579,8 +579,9 @@
     const claims = Object.values(s.claims).sort((a, b) => (a.id < b.id ? -1 : 1));
     const ok = claims.filter((c) => claimStands(s, c, ownerEvidence, taskVersion) && (!verifiedIds || verifiedIds.has(c.id)));
     const view = (c) => ({ kind: 'claim', id: c.id, rev: c.rev, status: c.status, text: String(c.statement || '').slice(0, PUB_CAP) });
-    const refuted = verifiedIds ? claims.filter((c) => c.status === 'REFUTED').map(view) : [];
-    const rest = claims.filter((c) => !ok.includes(c) && !(verifiedIds && c.status === 'REFUTED')).map((c) => ({ kind: 'claim', id: c.id, rev: c.rev, status: c.status, text: String(c.statement || '').slice(0, PUB_CAP) }));
+    // P7-R5: опровергнутые утверждения всегда идут отдельным списком, с verifiedIds и без.
+    const refuted = claims.filter((c) => c.status === 'REFUTED').map(view);
+    const rest = claims.filter((c) => !ok.includes(c) && c.status !== 'REFUTED').map((c) => ({ kind: 'claim', id: c.id, rev: c.rev, status: c.status, text: String(c.statement || '').slice(0, PUB_CAP) }));
     // P7-R3 (P1-3): принятое владельцем усечение контекста с конфликтом остаётся в итоге как непроверенная часть.
     const tv = taskVersion === undefined ? s.taskVersion : taskVersion;
     const trunc = (ownerEvidence || []).filter((e) => e && e.decision === 'ACCEPT_TRUNCATION' && (e.taskVersion === undefined ? 1 : e.taskVersion) === tv)

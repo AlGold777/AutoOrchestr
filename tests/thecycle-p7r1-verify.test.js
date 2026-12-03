@@ -253,3 +253,37 @@ test('P7-R4 (3): ACCEPTED_LIMIT — сохранённое ограничени�
   assert.deepEqual(part.unverifiedParts.map((u) => [u.kind, u.id]), [['contradiction', 'x1']]);
   assert.ok(K.isPublication(part));
 });
+
+test('P7-R5: composePartial — REFUTED всегда в refutedParts (с verifiedIds и без), CANDIDATE и ACCEPTED_LIMIT остаются в unverifiedParts', () => {
+  const s = { taskVersion: 1, needsReassessment: [], obligations: {}, contradictions: { x1: { id: 'x1', rev: 1, status: 'ACCEPTED_LIMIT', claimRefs: ['k1', 'k4'] } },
+    claims: Object.fromEntries([cl('k1', 'SUPPORTED'), cl('k3', 'REFUTED'), cl('k4', 'CANDIDATE')].map((c) => [c.id, c])) };
+  for (const ids of [undefined, new Set(['k1'])]) {
+    const p = K.composePartial(s, [{ decision: 'ACCEPT_LIMIT', contradictionId: 'x1', text: 'принято', taskVersion: 1 }], 1, ids);
+    assert.deepEqual(p.refutedParts.map((u) => u.id), ['k3'], String(!!ids));
+    assert.ok(!p.unverifiedParts.some((u) => u.id === 'k3'));
+    assert.ok(p.unverifiedParts.some((u) => u.id === 'k4' && u.kind === 'claim'));
+    assert.ok(p.unverifiedParts.some((u) => u.id === 'x1' && u.kind === 'contradiction'));
+    assert.ok(K.isPublication(p));
+  }
+});
+test('P7-R5: через controller.closePartial REFUTED попадает в finalPublication.refutedParts, а не в unverifiedParts; CANDIDATE остаётся непроверенным', async () => {
+  const claims0 = ['x=1', 'z=3', 'w=4'].map((t, i) => ({ id: 'k' + (i + 1), rev: 1, statement: t, status: 'CANDIDATE', basisRefs: [] }));
+  const base = (id, c) => ({ id, kind: 'EXPERT_CONFIRMATION', ref: { cycleId: c, step: 1, model: 'Claude' }, provenance: { model: 'Claude', role: 'verify' } });
+  const v = (claim, knowledge) => json({ action: 'VERIFY', reason: 'r', refs: [REF], claim, procedure: proc, ...(knowledge ? { knowledge } : {}) });
+  const wrap = (store) => {
+    const out = {};
+    for (const k of Object.keys(store)) out[k] = typeof store[k] === 'function' ? store[k].bind(store) : store[k];
+    out.getPacket = async (...a) => { const p = await store.getPacket(...a); if (!p?.decision?.detail?.verificationRecord) return p; const q = JSON.parse(JSON.stringify(p)); delete q.decision.detail.verificationRecord.coverageSet; return q; };
+    return out;
+  };
+  const complete = json({ action: 'COMPLETE', reason: 'ok', refs: [REF], verifies: 'k1', knowledge: { bases: [base('b5', 5)], claims: [{ id: 'k1', rev: 2, statement: 'x=1', status: 'SUPPORTED', basisRefs: ['b5'] }] } });
+  const x = await fixture({ models: MODELS, workSchema: work, storeWrap: wrap,
+    analystAnswers: [v('z=3', { claims: claims0 }), v('x=1', { bases: [base('b3', 3)], claims: [{ id: 'k2', rev: 2, statement: 'z=3', status: 'REFUTED', basisRefs: ['b3'] }] }), complete],
+    verifierAnswers: [ans('CONTRADICTED', [{ id: 'p1', result: 'FAIL', evidence: 'контрпример z=4', counterexample: { input: 'x=2', expected: '4', actual: '3' } }], COV), ans('VERIFIED', [PASS], COV)] });
+  const r = await x.runner.start({ task: 'Solve', maxCalls: 40 });
+  const closed = await closePartial(x.runner, r);
+  const pub = closed.state.finalPublication;
+  assert.deepEqual(pub.refutedParts.map((u) => u.id), ['k2'], JSON.stringify(pub));
+  assert.ok(!pub.unverifiedParts.some((u) => u.id === 'k2'));
+  assert.ok(pub.unverifiedParts.some((u) => u.id === 'k3'), 'CANDIDATE остаётся в «Не проверено»');
+});
