@@ -1,0 +1,19 @@
+{
+ "phase": "PAUSED",
+ "lastDecision": {
+  "action": "PAUSE",
+  "reason": "STAGNATION",
+  "stateVersion": 53,
+  "detail": {
+   "action": "CONTINUE",
+   "reason": "закрываем обязательство ответом модели",
+   "refs": [
+    "cycle=1 step=1 model=GPT"
+   ],
+   "errors": [
+    "лучшие кандидаты: k1 [CANDIDATE]",
+    "открытые обязательства: o1"
+   ]
+  }
+ }
+}

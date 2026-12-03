@@ -1,0 +1,19 @@
+{
+ "phase": "PAUSED",
+ "finalStatus": null,
+ "lastDecision": {
+  "action": "PAUSE",
+  "reason": "PARTIAL_COMPLETE",
+  "stateVersion": 38,
+  "detail": {
+   "action": "COMPLETE",
+   "reason": "проверено",
+   "refs": [
+    "cycle=1 step=1 model=GPT"
+   ],
+   "errors": [
+    "лучшие кандидаты: k3 [CANDIDATE], k1 [SUPPORTED], k2 [CANDIDATE]"
+   ]
+  }
+ }
+}

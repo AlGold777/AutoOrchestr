@@ -1,0 +1,85 @@
+[
+ {
+  "cycleId": 3,
+  "verificationRecord": {
+   "claim": "в году 365 дней",
+   "procedure": [
+    {
+     "id": "p1",
+     "check": "пересчитать число дней в году вручную"
+    }
+   ],
+   "verdict": "VERIFIED",
+   "checks": [
+    {
+     "id": "p1",
+     "result": "PASS",
+     "evidence": "365 = 12 месяцев по 28-31 дню"
+    }
+   ],
+   "independence": "FRESH_TAB_OTHER_MODEL",
+   "verifierModel": "Qwen",
+   "analystModel": "GPT",
+   "limitations": [],
+   "method": "TARGETED_AUDIT",
+   "scope": "CLAIM",
+   "coverage": "FAIL",
+   "coverageEvidence": "не проверен ответ DeepSeek (358) и обязательство o1",
+   "coverageSet": {
+    "taskVersion": 1,
+    "claims": [
+     {
+      "id": "k1",
+      "rev": 1,
+      "status": "CANDIDATE",
+      "hash": "28298b04",
+      "covers": [
+       "o1"
+      ],
+      "dependsOn": [
+       "k3:1"
+      ]
+     },
+     {
+      "id": "k2",
+      "rev": 1,
+      "status": "CANDIDATE",
+      "hash": "dd0648c2",
+      "covers": [],
+      "dependsOn": []
+     },
+     {
+      "id": "k3",
+      "rev": 1,
+      "status": "CANDIDATE",
+      "hash": "25b3bb6f",
+      "covers": [],
+      "dependsOn": []
+     }
+    ],
+    "obligations": [
+     {
+      "id": "o1",
+      "rev": 1,
+      "status": "OPEN",
+      "hash": "374c3716",
+      "closeBasisRefs": []
+     }
+    ]
+   },
+   "requestSource": {
+    "runId": "circle-b9b74c79-e95a-49a3-860a-23acc0e9faf4:cycle:3",
+    "event": "DISPATCH_PROMPT",
+    "eventId": "DISPATCH_PROMPT:circle-b9b74c79-e95a-49a3-860a-23acc0e9faf4:cycle:3:batch:1",
+    "model": "Qwen",
+    "sha256": "0597189536f6cef79bcd7599ed733a9b25fb62e90cff61ec5a789ffc70091e5e",
+    "procedureVersion": 2,
+    "cycleId": 3
+   },
+   "level": "EXPERT_SUPPORTED",
+   "standardVersion": 1,
+   "taskVersion": 1,
+   "claimRef": "k1@1"
+  }
+ }
+]

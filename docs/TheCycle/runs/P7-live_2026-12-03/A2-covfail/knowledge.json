@@ -1,0 +1,77 @@
+{
+ "knowledgeFormat": 1,
+ "taskVersion": 1,
+ "obligations": {
+  "o1": {
+   "id": "o1",
+   "rev": 2,
+   "requirementRef": "R1",
+   "statement": "обосновать длину года",
+   "status": "CLOSED",
+   "taskVersion": 1,
+   "closeBasisRefs": [
+    "b2"
+   ]
+  }
+ },
+ "claims": {
+  "k3": {
+   "id": "k3",
+   "rev": 1,
+   "statement": "год невисокосный",
+   "status": "CANDIDATE",
+   "basisRefs": [],
+   "cycleId": 2
+  },
+  "k1": {
+   "id": "k1",
+   "rev": 2,
+   "statement": "в году 365 дней",
+   "status": "SUPPORTED",
+   "basisRefs": [
+    "b2"
+   ],
+   "dependsOn": [
+    "k3:1"
+   ],
+   "covers": [
+    "o1"
+   ],
+   "cycleId": 4,
+   "groundRev": {
+    "from": 1,
+    "at": 2
+   }
+  },
+  "k2": {
+   "id": "k2",
+   "rev": 1,
+   "statement": "в году 358 дней",
+   "status": "CANDIDATE",
+   "basisRefs": [],
+   "cycleId": 2
+  }
+ },
+ "bases": {
+  "b2": {
+   "id": "b2",
+   "kind": "EXPERT_CONFIRMATION",
+   "ref": {
+    "cycleId": 3,
+    "step": 1,
+    "model": "Claude",
+    "claimId": "k1"
+   },
+   "provenance": {
+    "model": "Claude",
+    "role": "verify"
+   },
+   "partial": false,
+   "cycleId": 4
+  }
+ },
+ "contradictions": {},
+ "methods": [],
+ "assumptions": {},
+ "needsReassessment": []
+}

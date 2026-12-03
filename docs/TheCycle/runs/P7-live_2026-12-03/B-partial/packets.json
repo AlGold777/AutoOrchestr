@@ -1,0 +1,50 @@
+[
+ {
+  "researchId": "circle-e26f31e1-4ce1-44f9-a1ca-653636665f88",
+  "cycleId": 1,
+  "runId": "circle-e26f31e1-4ce1-44f9-a1ca-653636665f88:cycle:1",
+  "pipelineRef": "thecycle:circle:circle-e26f31e1-4ce1-44f9-a1ca-653636665f88:schema:1",
+  "parentStateVersion": 12,
+  "journalEventCount": 11,
+  "resultEventId": "RUN_RESULT",
+  "status": "RECORDED_RESULT",
+  "usedCalls": 3,
+  "decision": {
+   "action": "PAUSE",
+   "reason": "PARTIAL_OR_UNCERTAIN",
+   "stateVersion": 14
+  }
+ },
+ {
+  "researchId": "circle-e26f31e1-4ce1-44f9-a1ca-653636665f88",
+  "cycleId": 2,
+  "runId": "circle-e26f31e1-4ce1-44f9-a1ca-653636665f88:cycle:2",
+  "pipelineRef": "thecycle:circle:circle-e26f31e1-4ce1-44f9-a1ca-653636665f88:schema:1",
+  "parentStateVersion": 22,
+  "journalEventCount": 5,
+  "resultEventId": "RUN_RESULT",
+  "status": "RECORDED_RESULT",
+  "usedCalls": 1,
+  "decision": {
+   "action": "CONTINUE",
+   "reason": "ANALYST_NEXT",
+   "stateVersion": 24
+  }
+ },
+ {
+  "researchId": "circle-e26f31e1-4ce1-44f9-a1ca-653636665f88",
+  "cycleId": 3,
+  "runId": "circle-e26f31e1-4ce1-44f9-a1ca-653636665f88:cycle:3",
+  "pipelineRef": "thecycle:circle:circle-e26f31e1-4ce1-44f9-a1ca-653636665f88:analyst:1",
+  "parentStateVersion": 31,
+  "journalEventCount": 5,
+  "resultEventId": "RUN_RESULT",
+  "status": "RECORDED_RESULT",
+  "usedCalls": 1,
+  "decision": {
+   "action": "PAUSE",
+   "reason": "PARTIAL_OR_UNCERTAIN",
+   "stateVersion": 33
+  }
+ }
+]

@@ -1,0 +1,172 @@
+[
+ {
+  "researchId": "circle-eeea6963-5f62-42e1-8eb5-44821efe9f65",
+  "cycleId": 1,
+  "runId": "circle-eeea6963-5f62-42e1-8eb5-44821efe9f65:cycle:1",
+  "pipelineRef": "thecycle:circle:circle-eeea6963-5f62-42e1-8eb5-44821efe9f65:schema:1",
+  "parentStateVersion": 6,
+  "journalEventCount": 5,
+  "resultEventId": "RUN_RESULT",
+  "status": "RECORDED_RESULT",
+  "usedCalls": 2,
+  "decision": {
+   "action": "CONTINUE",
+   "reason": "ANALYST_NEXT",
+   "stateVersion": 8
+  }
+ },
+ {
+  "researchId": "circle-eeea6963-5f62-42e1-8eb5-44821efe9f65",
+  "cycleId": 2,
+  "runId": "circle-eeea6963-5f62-42e1-8eb5-44821efe9f65:cycle:2",
+  "pipelineRef": "thecycle:circle:circle-eeea6963-5f62-42e1-8eb5-44821efe9f65:analyst:1",
+  "parentStateVersion": 15,
+  "journalEventCount": 5,
+  "resultEventId": "RUN_RESULT",
+  "status": "RECORDED_RESULT",
+  "usedCalls": 1,
+  "decision": {
+   "action": "CONTINUE",
+   "reason": "ANALYST_CONTINUE",
+   "stateVersion": 17,
+   "detail": {
+    "action": "CONTINUE",
+    "reason": "фиксируем расхождение",
+    "refs": [
+     "cycle=1 step=1 model=GPT",
+     "cycle=1 step=1 model=DeepSeek"
+    ]
+   }
+  },
+  "knowledge": {
+   "knowledgeFormat": 1,
+   "claims": [
+    {
+     "id": "k1",
+     "rev": 1,
+     "statement": "в году 365 дней",
+     "status": "CANDIDATE",
+     "basisRefs": []
+    },
+    {
+     "id": "k2",
+     "rev": 1,
+     "statement": "в году 358 дней",
+     "status": "CANDIDATE",
+     "basisRefs": []
+    }
+   ],
+   "contradictions": [
+    {
+     "id": "x1",
+     "rev": 1,
+     "status": "OPEN",
+     "claimRefs": [
+      "k1",
+      "k2"
+     ]
+    }
+   ]
+  },
+  "evidenceContractVersion": "P7-R3"
+ },
+ {
+  "researchId": "circle-eeea6963-5f62-42e1-8eb5-44821efe9f65",
+  "cycleId": 3,
+  "runId": "circle-eeea6963-5f62-42e1-8eb5-44821efe9f65:cycle:3",
+  "pipelineRef": "thecycle:circle:circle-eeea6963-5f62-42e1-8eb5-44821efe9f65:schema:1",
+  "parentStateVersion": 24,
+  "journalEventCount": 5,
+  "resultEventId": "RUN_RESULT",
+  "status": "RECORDED_RESULT",
+  "usedCalls": 2,
+  "decision": {
+   "action": "CONTINUE",
+   "reason": "ANALYST_NEXT",
+   "stateVersion": 26
+  }
+ },
+ {
+  "researchId": "circle-eeea6963-5f62-42e1-8eb5-44821efe9f65",
+  "cycleId": 4,
+  "runId": "circle-eeea6963-5f62-42e1-8eb5-44821efe9f65:cycle:4",
+  "pipelineRef": "thecycle:circle:circle-eeea6963-5f62-42e1-8eb5-44821efe9f65:analyst:1",
+  "parentStateVersion": 33,
+  "journalEventCount": 5,
+  "resultEventId": "RUN_RESULT",
+  "status": "RECORDED_RESULT",
+  "usedCalls": 1,
+  "decision": {
+   "action": "PAUSE",
+   "reason": "CONTRADICTION_OPEN",
+   "stateVersion": 35,
+   "detail": {
+    "action": "COMPLETE",
+    "reason": "достаточно",
+    "refs": [
+     "cycle=1 step=1 model=GPT"
+    ],
+    "errors": [
+     "x1"
+    ]
+   }
+  }
+ },
+ {
+  "researchId": "circle-eeea6963-5f62-42e1-8eb5-44821efe9f65",
+  "cycleId": 5,
+  "runId": "circle-eeea6963-5f62-42e1-8eb5-44821efe9f65:cycle:5",
+  "pipelineRef": "thecycle:circle:circle-eeea6963-5f62-42e1-8eb5-44821efe9f65:analyst:1",
+  "parentStateVersion": 43,
+  "journalEventCount": 5,
+  "resultEventId": "RUN_RESULT",
+  "status": "RECORDED_RESULT",
+  "usedCalls": 1,
+  "decision": {
+   "action": "PAUSE",
+   "reason": "PARTIAL_COMPLETE",
+   "stateVersion": 45,
+   "detail": {
+    "action": "COMPLETE",
+    "reason": "владелец принял ограничение",
+    "refs": [
+     "cycle=1 step=1 model=GPT"
+    ],
+    "errors": [
+     "противоречие x1 принято владельцем как ограничение, не разрешено: решение не проверено полностью",
+     "лучшие кандидаты: k1 [CANDIDATE], k2 [CANDIDATE]"
+    ]
+   }
+  },
+  "knowledge": {
+   "knowledgeFormat": 1,
+   "bases": [
+    {
+     "id": "owner-1",
+     "kind": "OWNER_EVIDENCE",
+     "ref": {
+      "cycleId": 4
+     },
+     "provenance": {
+      "role": "owner"
+     }
+    }
+   ],
+   "contradictions": [
+    {
+     "id": "x1",
+     "rev": 2,
+     "status": "ACCEPTED_LIMIT",
+     "claimRefs": [
+      "k1",
+      "k2"
+     ],
+     "basisRefs": [
+      "owner-1"
+     ]
+    }
+   ]
+  },
+  "evidenceContractVersion": "P7-R3"
+ }
+]

@@ -1,0 +1,268 @@
+[
+ {
+  "researchId": "circle-6066e7d2-2da1-4824-b79b-7e13b0514e20",
+  "cycleId": 1,
+  "runId": "circle-6066e7d2-2da1-4824-b79b-7e13b0514e20:cycle:1",
+  "pipelineRef": "thecycle:circle:circle-6066e7d2-2da1-4824-b79b-7e13b0514e20:schema:1",
+  "parentStateVersion": 9,
+  "journalEventCount": 8,
+  "resultEventId": "RUN_RESULT",
+  "status": "RECORDED_RESULT",
+  "usedCalls": 3,
+  "decision": {
+   "action": "CONTINUE",
+   "reason": "ANALYST_NEXT",
+   "stateVersion": 11
+  }
+ },
+ {
+  "researchId": "circle-6066e7d2-2da1-4824-b79b-7e13b0514e20",
+  "cycleId": 2,
+  "runId": "circle-6066e7d2-2da1-4824-b79b-7e13b0514e20:cycle:2",
+  "pipelineRef": "thecycle:circle:circle-6066e7d2-2da1-4824-b79b-7e13b0514e20:analyst:1",
+  "parentStateVersion": 18,
+  "journalEventCount": 5,
+  "resultEventId": "RUN_RESULT",
+  "status": "RECORDED_RESULT",
+  "usedCalls": 1,
+  "decision": {
+   "action": "CONTINUE",
+   "reason": "VERIFY_NEXT",
+   "stateVersion": 20,
+   "detail": {
+    "action": "VERIFY",
+    "reason": "ответы расходятся: 365 и 358",
+    "claim": "в году 365 дней",
+    "verifier": "Qwen",
+    "independence": "FRESH_TAB_OTHER_MODEL",
+    "claimRef": "k1@1",
+    "refs": [
+     "cycle=1 step=1 model=GPT",
+     "cycle=1 step=1 model=DeepSeek"
+    ],
+    "procedure": [
+     {
+      "id": "p1",
+      "check": "пересчитать число дней в году вручную"
+     }
+    ]
+   }
+  },
+  "knowledge": {
+   "knowledgeFormat": 1,
+   "claims": [
+    {
+     "id": "k3",
+     "rev": 1,
+     "statement": "год невисокосный",
+     "status": "CANDIDATE",
+     "basisRefs": []
+    },
+    {
+     "id": "k1",
+     "rev": 1,
+     "statement": "в году 365 дней",
+     "status": "CANDIDATE",
+     "basisRefs": [],
+     "dependsOn": [
+      "k3:1"
+     ],
+     "covers": [
+      "o1"
+     ]
+    },
+    {
+     "id": "k2",
+     "rev": 1,
+     "statement": "в году 358 дней",
+     "status": "CANDIDATE",
+     "basisRefs": []
+    }
+   ],
+   "obligations": [
+    {
+     "id": "o1",
+     "rev": 1,
+     "requirementRef": "R1",
+     "statement": "обосновать длину года",
+     "status": "OPEN"
+    }
+   ]
+  },
+  "evidenceContractVersion": "P7-R3"
+ },
+ {
+  "researchId": "circle-6066e7d2-2da1-4824-b79b-7e13b0514e20",
+  "cycleId": 3,
+  "runId": "circle-6066e7d2-2da1-4824-b79b-7e13b0514e20:cycle:3",
+  "pipelineRef": "thecycle:circle:circle-6066e7d2-2da1-4824-b79b-7e13b0514e20:verify:c2",
+  "parentStateVersion": 27,
+  "journalEventCount": 5,
+  "resultEventId": "RUN_RESULT",
+  "status": "RECORDED_RESULT",
+  "usedCalls": 1,
+  "decision": {
+   "action": "CONTINUE",
+   "reason": "ANALYST_NEXT",
+   "stateVersion": 29,
+   "detail": {
+    "action": "VERIFY",
+    "reason": "verdict VERIFIED",
+    "verificationRecord": {
+     "claim": "в году 365 дней",
+     "procedure": [
+      {
+       "id": "p1",
+       "check": "пересчитать число дней в году вручную"
+      }
+     ],
+     "verdict": "VERIFIED",
+     "checks": [
+      {
+       "id": "p1",
+       "result": "PASS",
+       "evidence": "365 = 12 месяцев по 28-31 дню"
+      }
+     ],
+     "independence": "FRESH_TAB_OTHER_MODEL",
+     "verifierModel": "Qwen",
+     "analystModel": "GPT",
+     "limitations": [],
+     "method": "TARGETED_AUDIT",
+     "scope": "CLAIM",
+     "coverage": "NOT_CHECKED",
+     "coverageSet": {
+      "taskVersion": 1,
+      "claims": [
+       {
+        "id": "k1",
+        "rev": 1,
+        "status": "CANDIDATE",
+        "hash": "28298b04",
+        "covers": [
+         "o1"
+        ],
+        "dependsOn": [
+         "k3:1"
+        ]
+       },
+       {
+        "id": "k2",
+        "rev": 1,
+        "status": "CANDIDATE",
+        "hash": "dd0648c2",
+        "covers": [],
+        "dependsOn": []
+       },
+       {
+        "id": "k3",
+        "rev": 1,
+        "status": "CANDIDATE",
+        "hash": "25b3bb6f",
+        "covers": [],
+        "dependsOn": []
+       }
+      ],
+      "obligations": [
+       {
+        "id": "o1",
+        "rev": 1,
+        "status": "OPEN",
+        "hash": "374c3716",
+        "closeBasisRefs": []
+       }
+      ]
+     },
+     "requestSource": {
+      "runId": "circle-6066e7d2-2da1-4824-b79b-7e13b0514e20:cycle:3",
+      "event": "DISPATCH_PROMPT",
+      "eventId": "DISPATCH_PROMPT:circle-6066e7d2-2da1-4824-b79b-7e13b0514e20:cycle:3:batch:1",
+      "model": "Qwen",
+      "sha256": "0597189536f6cef79bcd7599ed733a9b25fb62e90cff61ec5a789ffc70091e5e",
+      "procedureVersion": 2,
+      "cycleId": 3
+     },
+     "level": "EXPERT_SUPPORTED",
+     "standardVersion": 1,
+     "taskVersion": 1,
+     "claimRef": "k1@1"
+    }
+   }
+  }
+ },
+ {
+  "researchId": "circle-6066e7d2-2da1-4824-b79b-7e13b0514e20",
+  "cycleId": 4,
+  "runId": "circle-6066e7d2-2da1-4824-b79b-7e13b0514e20:cycle:4",
+  "pipelineRef": "thecycle:circle:circle-6066e7d2-2da1-4824-b79b-7e13b0514e20:analyst:1",
+  "parentStateVersion": 36,
+  "journalEventCount": 5,
+  "resultEventId": "RUN_RESULT",
+  "status": "RECORDED_RESULT",
+  "usedCalls": 1,
+  "decision": {
+   "action": "PAUSE",
+   "reason": "PARTIAL_COMPLETE",
+   "stateVersion": 38,
+   "detail": {
+    "action": "COMPLETE",
+    "reason": "проверено",
+    "refs": [
+     "cycle=1 step=1 model=GPT"
+    ],
+    "errors": [
+     "лучшие кандидаты: k3 [CANDIDATE], k1 [SUPPORTED], k2 [CANDIDATE]"
+    ]
+   }
+  },
+  "knowledge": {
+   "knowledgeFormat": 1,
+   "bases": [
+    {
+     "id": "b2",
+     "kind": "EXPERT_CONFIRMATION",
+     "ref": {
+      "cycleId": 3,
+      "step": 1,
+      "model": "Claude",
+      "claimId": "k1"
+     },
+     "provenance": {
+      "model": "Claude",
+      "role": "verify"
+     }
+    }
+   ],
+   "claims": [
+    {
+     "id": "k1",
+     "rev": 2,
+     "statement": "в году 365 дней",
+     "status": "SUPPORTED",
+     "basisRefs": [
+      "b2"
+     ],
+     "dependsOn": [
+      "k3:1"
+     ],
+     "covers": [
+      "o1"
+     ]
+    }
+   ],
+   "obligations": [
+    {
+     "id": "o1",
+     "rev": 2,
+     "requirementRef": "R1",
+     "statement": "обосновать длину года",
+     "status": "CLOSED",
+     "closeBasisRefs": [
+      "b2"
+     ]
+    }
+   ]
+  },
+  "evidenceContractVersion": "P7-R3"
+ }
+]

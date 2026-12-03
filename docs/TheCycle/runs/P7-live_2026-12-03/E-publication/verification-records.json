@@ -1,0 +1,149 @@
+[
+ {
+  "cycleId": 3,
+  "verificationRecord": {
+   "claim": "в году 365 дней",
+   "procedure": [
+    {
+     "id": "p1",
+     "check": "пересчитать вручную"
+    }
+   ],
+   "verdict": "VERIFIED",
+   "checks": [
+    {
+     "id": "p1",
+     "result": "PASS",
+     "evidence": "31*7+30*4+28=365"
+    }
+   ],
+   "independence": "FRESH_TAB_OTHER_MODEL",
+   "verifierModel": "Claude",
+   "analystModel": "GPT",
+   "limitations": [],
+   "method": "TARGETED_AUDIT",
+   "scope": "CLAIM",
+   "coverage": "PASS",
+   "coverageEvidence": "набор результатов покрыт",
+   "coverageSet": {
+    "taskVersion": 1,
+    "claims": [
+     {
+      "id": "k1",
+      "rev": 1,
+      "status": "CANDIDATE",
+      "hash": "28298b04",
+      "covers": [],
+      "dependsOn": []
+     },
+     {
+      "id": "k2",
+      "rev": 1,
+      "status": "CANDIDATE",
+      "hash": "dd0648c2",
+      "covers": [],
+      "dependsOn": []
+     },
+     {
+      "id": "k3",
+      "rev": 1,
+      "status": "CANDIDATE",
+      "hash": "c6178c80",
+      "covers": [],
+      "dependsOn": []
+     }
+    ],
+    "obligations": []
+   },
+   "requestSource": {
+    "runId": "circle-42d00440-e3f0-4e5f-a638-95561bee2e1c:cycle:3",
+    "event": "DISPATCH_PROMPT",
+    "eventId": "DISPATCH_PROMPT:circle-42d00440-e3f0-4e5f-a638-95561bee2e1c:cycle:3:batch:1",
+    "model": "Claude",
+    "sha256": "3e76af8806f4843365f0d03517a3dfc7ace33863b0963bd20dbafbdb795197d6",
+    "procedureVersion": 2,
+    "cycleId": 3
+   },
+   "level": "EXPERT_SUPPORTED",
+   "standardVersion": 1,
+   "taskVersion": 1,
+   "claimRef": "k1@1"
+  }
+ },
+ {
+  "cycleId": 7,
+  "verificationRecord": {
+   "claim": "в году 358 дней",
+   "procedure": [
+    {
+     "id": "p1",
+     "check": "пересчитать вручную"
+    }
+   ],
+   "verdict": "CONTRADICTED",
+   "checks": [
+    {
+     "id": "p1",
+     "result": "FAIL",
+     "evidence": "31*7+30*4+28=365, а не 358",
+     "counterexample": {
+      "input": "февраль невисокосного года",
+      "expected": "28 дней",
+      "actual": "21 день по ответу DeepSeek"
+     }
+    }
+   ],
+   "independence": "FRESH_TAB_OTHER_MODEL",
+   "verifierModel": "Claude",
+   "analystModel": "GPT",
+   "limitations": [],
+   "method": "TARGETED_AUDIT",
+   "scope": "CLAIM",
+   "coverage": "PASS",
+   "coverageEvidence": "набор результатов покрыт",
+   "coverageSet": {
+    "taskVersion": 1,
+    "claims": [
+     {
+      "id": "k1",
+      "rev": 2,
+      "status": "SUPPORTED",
+      "hash": "28298b04",
+      "covers": [],
+      "dependsOn": []
+     },
+     {
+      "id": "k2",
+      "rev": 1,
+      "status": "CANDIDATE",
+      "hash": "dd0648c2",
+      "covers": [],
+      "dependsOn": []
+     },
+     {
+      "id": "k3",
+      "rev": 1,
+      "status": "CANDIDATE",
+      "hash": "c6178c80",
+      "covers": [],
+      "dependsOn": []
+     }
+    ],
+    "obligations": []
+   },
+   "requestSource": {
+    "runId": "circle-42d00440-e3f0-4e5f-a638-95561bee2e1c:cycle:7",
+    "event": "DISPATCH_PROMPT",
+    "eventId": "DISPATCH_PROMPT:circle-42d00440-e3f0-4e5f-a638-95561bee2e1c:cycle:7:batch:1",
+    "model": "Claude",
+    "sha256": "dfe831e857dfd5325c9d9e617e783b28c324ead1777be0e1f64fd30165959a8a",
+    "procedureVersion": 2,
+    "cycleId": 7
+   },
+   "level": "EXPERT_SUPPORTED",
+   "standardVersion": 1,
+   "taskVersion": 1,
+   "claimRef": "k2@1"
+  }
+ }
+]

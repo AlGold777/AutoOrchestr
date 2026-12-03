@@ -1,0 +1,172 @@
+[
+ {
+  "researchId": "circle-dccf631d-5369-4ce8-be36-03cc95a0a4ba",
+  "cycleId": 1,
+  "runId": "circle-dccf631d-5369-4ce8-be36-03cc95a0a4ba:cycle:1",
+  "pipelineRef": "thecycle:circle:circle-dccf631d-5369-4ce8-be36-03cc95a0a4ba:schema:1",
+  "parentStateVersion": 6,
+  "journalEventCount": 5,
+  "resultEventId": "RUN_RESULT",
+  "status": "RECORDED_RESULT",
+  "usedCalls": 2,
+  "decision": {
+   "action": "CONTINUE",
+   "reason": "ANALYST_NEXT",
+   "stateVersion": 8
+  }
+ },
+ {
+  "researchId": "circle-dccf631d-5369-4ce8-be36-03cc95a0a4ba",
+  "cycleId": 2,
+  "runId": "circle-dccf631d-5369-4ce8-be36-03cc95a0a4ba:cycle:2",
+  "pipelineRef": "thecycle:circle:circle-dccf631d-5369-4ce8-be36-03cc95a0a4ba:analyst:1",
+  "parentStateVersion": 15,
+  "journalEventCount": 5,
+  "resultEventId": "RUN_RESULT",
+  "status": "RECORDED_RESULT",
+  "usedCalls": 1,
+  "decision": {
+   "action": "CONTINUE",
+   "reason": "ANALYST_CONTINUE",
+   "stateVersion": 17,
+   "detail": {
+    "action": "CONTINUE",
+    "reason": "вводим знания",
+    "refs": [
+     "cycle=1 step=1 model=GPT"
+    ]
+   }
+  },
+  "knowledge": {
+   "knowledgeFormat": 1,
+   "claims": [
+    {
+     "id": "k1",
+     "rev": 1,
+     "statement": "в году 365 дней",
+     "status": "CANDIDATE",
+     "basisRefs": [],
+     "covers": [
+      "o1"
+     ]
+    }
+   ],
+   "obligations": [
+    {
+     "id": "o1",
+     "rev": 1,
+     "requirementRef": "R1",
+     "statement": "обосновать длину года",
+     "status": "OPEN"
+    }
+   ],
+   "bases": [
+    {
+     "id": "b1",
+     "kind": "MODEL_ANSWER",
+     "ref": {
+      "cycleId": 1,
+      "step": 1,
+      "model": "GPT",
+      "claimId": "k1"
+     },
+     "provenance": {
+      "model": "GPT",
+      "role": "work"
+     }
+    }
+   ]
+  },
+  "evidenceContractVersion": "P7-R3"
+ },
+ {
+  "researchId": "circle-dccf631d-5369-4ce8-be36-03cc95a0a4ba",
+  "cycleId": 3,
+  "runId": "circle-dccf631d-5369-4ce8-be36-03cc95a0a4ba:cycle:3",
+  "pipelineRef": "thecycle:circle:circle-dccf631d-5369-4ce8-be36-03cc95a0a4ba:schema:1",
+  "parentStateVersion": 24,
+  "journalEventCount": 5,
+  "resultEventId": "RUN_RESULT",
+  "status": "RECORDED_RESULT",
+  "usedCalls": 2,
+  "decision": {
+   "action": "CONTINUE",
+   "reason": "ANALYST_NEXT",
+   "stateVersion": 26
+  }
+ },
+ {
+  "researchId": "circle-dccf631d-5369-4ce8-be36-03cc95a0a4ba",
+  "cycleId": 4,
+  "runId": "circle-dccf631d-5369-4ce8-be36-03cc95a0a4ba:cycle:4",
+  "pipelineRef": "thecycle:circle:circle-dccf631d-5369-4ce8-be36-03cc95a0a4ba:analyst:1",
+  "parentStateVersion": 33,
+  "journalEventCount": 5,
+  "resultEventId": "RUN_RESULT",
+  "status": "RECORDED_RESULT",
+  "usedCalls": 1,
+  "decision": {
+   "action": "CONTINUE",
+   "reason": "ANALYST_CONTINUE",
+   "stateVersion": 35,
+   "detail": {
+    "action": "CONTINUE",
+    "reason": "закрываем обязательство ответом модели",
+    "refs": [
+     "cycle=1 step=1 model=GPT"
+    ]
+   }
+  },
+  "knowledgeRejected": {
+   "code": "KNOWLEDGE_NO_BASIS",
+   "message": "KNOWLEDGE_NO_BASIS: закрытие o1: основание b1 не сильное"
+  }
+ },
+ {
+  "researchId": "circle-dccf631d-5369-4ce8-be36-03cc95a0a4ba",
+  "cycleId": 5,
+  "runId": "circle-dccf631d-5369-4ce8-be36-03cc95a0a4ba:cycle:5",
+  "pipelineRef": "thecycle:circle:circle-dccf631d-5369-4ce8-be36-03cc95a0a4ba:schema:1",
+  "parentStateVersion": 42,
+  "journalEventCount": 5,
+  "resultEventId": "RUN_RESULT",
+  "status": "RECORDED_RESULT",
+  "usedCalls": 2,
+  "decision": {
+   "action": "CONTINUE",
+   "reason": "ANALYST_NEXT",
+   "stateVersion": 44
+  }
+ },
+ {
+  "researchId": "circle-dccf631d-5369-4ce8-be36-03cc95a0a4ba",
+  "cycleId": 6,
+  "runId": "circle-dccf631d-5369-4ce8-be36-03cc95a0a4ba:cycle:6",
+  "pipelineRef": "thecycle:circle:circle-dccf631d-5369-4ce8-be36-03cc95a0a4ba:analyst:1",
+  "parentStateVersion": 51,
+  "journalEventCount": 5,
+  "resultEventId": "RUN_RESULT",
+  "status": "RECORDED_RESULT",
+  "usedCalls": 1,
+  "decision": {
+   "action": "PAUSE",
+   "reason": "STAGNATION",
+   "stateVersion": 53,
+   "detail": {
+    "action": "CONTINUE",
+    "reason": "закрываем обязательство ответом модели",
+    "refs": [
+     "cycle=1 step=1 model=GPT"
+    ],
+    "errors": [
+     "лучшие кандидаты: k1 [CANDIDATE]",
+     "открытые обязательства: o1"
+    ]
+   }
+  },
+  "knowledgeRejected": {
+   "code": "KNOWLEDGE_NO_BASIS",
+   "message": "KNOWLEDGE_NO_BASIS: закрытие o1: основание b1 не сильное"
+  }
+ }
+]

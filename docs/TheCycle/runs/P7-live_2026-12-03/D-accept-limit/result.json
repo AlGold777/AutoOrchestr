@@ -1,0 +1,118 @@
+{
+ "lastDecision": {
+  "action": "PAUSE",
+  "reason": "PARTIAL_COMPLETE",
+  "stateVersion": 45,
+  "detail": {
+   "action": "COMPLETE",
+   "reason": "владелец принял ограничение",
+   "refs": [
+    "cycle=1 step=1 model=GPT"
+   ],
+   "errors": [
+    "противоречие x1 принято владельцем как ограничение, не разрешено: решение не проверено полностью",
+    "лучшие кандидаты: k1 [CANDIDATE], k2 [CANDIDATE]"
+   ]
+  }
+ },
+ "closed": {
+  "phase": "COMPLETED",
+  "finalStatus": "PARTIAL",
+  "lastDecision": {
+   "action": "COMPLETE",
+   "reason": "OWNER_CLOSED_PARTIAL",
+   "stateVersion": 47,
+   "detail": {
+    "action": "COMPLETE",
+    "reason": "владелец принял ограничение",
+    "refs": [
+     "cycle=1 step=1 model=GPT"
+    ],
+    "errors": [
+     "противоречие x1 принято владельцем как ограничение, не разрешено: решение не проверено полностью",
+     "лучшие кандидаты: k1 [CANDIDATE], k2 [CANDIDATE]"
+    ]
+   }
+  },
+  "finalPublication": {
+   "text": "",
+   "composedFrom": [],
+   "unverifiedParts": [
+    {
+     "kind": "claim",
+     "id": "k1",
+     "rev": 1,
+     "status": "CANDIDATE",
+     "text": "в году 365 дней"
+    },
+    {
+     "kind": "claim",
+     "id": "k2",
+     "rev": 1,
+     "status": "CANDIDATE",
+     "text": "в году 358 дней"
+    },
+    {
+     "kind": "contradiction",
+     "id": "x1",
+     "rev": 2,
+     "text": "Принято ограничение, противоречие не разрешено: k1, k2. Принимаю ограничение: расхождение 365/358 не устраняется в рамках этого исследования."
+    }
+   ]
+  }
+ },
+ "stage1": {
+  "phase": "PAUSED",
+  "lastDecision": {
+   "action": "PAUSE",
+   "reason": "CONTRADICTION_OPEN",
+   "stateVersion": 35,
+   "detail": {
+    "action": "COMPLETE",
+    "reason": "достаточно",
+    "refs": [
+     "cycle=1 step=1 model=GPT"
+    ],
+    "errors": [
+     "x1"
+    ]
+   }
+  },
+  "researchId": "circle-eeea6963-5f62-42e1-8eb5-44821efe9f65"
+ },
+ "stage2": {
+  "phase": "PAUSED",
+  "finalStatus": null,
+  "lastDecision": {
+   "action": "PAUSE",
+   "reason": "PARTIAL_COMPLETE",
+   "stateVersion": 45,
+   "detail": {
+    "action": "COMPLETE",
+    "reason": "владелец принял ограничение",
+    "refs": [
+     "cycle=1 step=1 model=GPT"
+    ],
+    "errors": [
+     "противоречие x1 принято владельцем как ограничение, не разрешено: решение не проверено полностью",
+     "лучшие кандидаты: k1 [CANDIDATE], k2 [CANDIDATE]"
+    ]
+   }
+  },
+  "ownerEvidence": [
+   {
+    "basisId": "owner-1",
+    "taskVersion": 1,
+    "text": "Принимаю ограничение: расхождение 365/358 не устраняется в рамках этого исследования.",
+    "cycleId": 4,
+    "stateVersion": 36,
+    "decision": "ACCEPT_LIMIT",
+    "contradictionId": "x1",
+    "revs": {
+     "k1": 1,
+     "k2": 1
+    }
+   }
+  ]
+ }
+}
