@@ -44,3 +44,22 @@ test('без вывода (только текст) привязки к утве
   assert.equal(await x.store.ownerBinding(r.researchId), null);
   await assert.rejects(() => x.runner.resume(r.researchId, { ownerInput: { text: 't', result: 'PASS' } }), /CIRCLE_INPUT_INVALID/);
 });
+
+test('FAIL владельца с контрпримером после KNOWLEDGE_REJECTED: происхождение сохранено, статус утверждения сам не меняется на REFUTED', async () => {
+  const { x, r } = await rejected();
+  await x.runner.resume(r.researchId, { ownerInput: { text: 'Контрпример: при x=2 утверждение x=1 ложно', result: 'FAIL', procedureRef: 'подстановка x=2' } });
+  const st = await x.store.load(r.researchId);
+  const e = st.ownerEvidence.at(-1);
+  assert.equal(e.claimId, 'k1'); assert.equal(e.claimRev, 1);
+  assert.match(e.text, /Контрпример/);
+  assert.notEqual(st.finalStatus, 'VERIFIED_SOLUTION');
+  const k = await K.load(x.store, st, st.lastCommittedPacket);
+  assert.notEqual(k.claims.k1.status, 'REFUTED');
+});
+
+test('FAIL без текста-контрпримера и метод без результата отклоняются', async () => {
+  const { x, r } = await rejected();
+  await assert.rejects(() => x.runner.resume(r.researchId, { ownerInput: { text: 'метод', procedureRef: 'm' } }), /CIRCLE_INPUT_INVALID/);
+  const st = await x.store.load(r.researchId);
+  assert.ok(!(st.ownerEvidence || []).some((e) => e.result === 'FAIL'));
+});
