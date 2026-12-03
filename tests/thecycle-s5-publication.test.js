@@ -153,9 +153,9 @@ test('страницы: итог показывается через textContent
   const m = /const circlePublicationText = (\(state\) => \{[\s\S]*?\n        \});/.exec(js);
   assert.ok(m, 'circlePublicationText найдена');
   const text = new Function('return ' + m[1])()({ finalStatus: 'PARTIAL', finalPublication: { text: 'ok', composedFrom: [],
-    unverifiedParts: [{ kind: 'claim', id: 'k4', text: 'cand' }, { kind: 'contradiction', id: 'x1', text: 'огр' }], refutedParts: [{ kind: 'claim', id: 'k3', text: 'refuted' }] } });
+    unverifiedParts: [{ kind: 'claim', id: 'k4', text: 'cand' }, { kind: 'contradiction', id: 'x1', text: 'огр' }], refutedParts: [{ kind: 'claim', id: 'k3', text: 'refuted', textTruncated: true }] } });
   assert.match(text, /Не проверено:\n- утверждение k4: cand\n- противоречие x1: огр/);
-  assert.match(text, /Опровергнуто:\n- утверждение k3: refuted/);
+  assert.match(text, /Опровергнуто:\n- утверждение k3: refuted \[текст сокращён\]/);
   for (const f of ['pipeline_panel.html', 'result_new.html']) {
     const html = read(f);
     assert.match(html, /<label for="circle-owner-method">Метод проверки \(команда, файл или ссылка на результат, чтобы повторить\)<\/label>/, f);

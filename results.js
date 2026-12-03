@@ -9038,8 +9038,8 @@ document.addEventListener('click', (event) => {
             if (state.finalStatus === 'VERIFIED_SOLUTION') {
                 return `${p.text}\n\nПроверено: ${level[p.level] || p.level || ''}${p.method ? `\nМетод: ${p.method}` : ''}`;
             }
-            const unverified = (p.unverifiedParts || []).map((u) => `- ${u.kind === 'obligation' ? 'обязательство' : u.kind === 'contradiction' ? 'противоречие' : 'утверждение'} ${u.id}: ${u.text}`).join('\n');
-            const refuted = (p.refutedParts || []).map((u) => `- утверждение ${u.id}: ${u.text}`).join('\n');
+            const unverified = (p.unverifiedParts || []).map((u) => `- ${u.kind === 'obligation' ? 'обязательство' : u.kind === 'contradiction' ? 'противоречие' : 'утверждение'} ${u.id}: ${u.text}${u.textTruncated ? ' [текст сокращён]' : ''}`).join('\n');
+            const refuted = (p.refutedParts || []).map((u) => `- утверждение ${u.id}: ${u.text}${u.textTruncated ? ' [текст сокращён]' : ''}`).join('\n');
             return `Проверено:\n${p.text || '—'}\n\nНе проверено:\n${unverified || '—'}${refuted ? `\n\nОпровергнуто:\n${refuted}` : ''}`;
         };
         // An outcome left unknown by Stop or a reload: the two human choices appear next to Status.

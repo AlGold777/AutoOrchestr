@@ -313,3 +313,101 @@ test('P7-R5.1: бюджет публикации — REFUTED не теряет �
   assert.ok(K.isPublication(p));
   assert.deepEqual(p, K.composePartial(mk(many), [], 1), 'детерминированно');
 });
+
+// ---------- P7-R5.2 ----------
+const mkS = (cs) => ({ taskVersion: 1, needsReassessment: [], obligations: {}, claims: Object.fromEntries(cs.map((c) => [c.id, c])) });
+const sumLen = (p) => [...p.unverifiedParts, ...(p.refutedParts || [])].reduce((n, u) => n + u.text.length, 0);
+const inv = (p, nRef) => {
+  assert.ok(K.isPublication(p), 'isPublication');
+  assert.ok(sumLen(p) <= 200000, 'сумма');
+  assert.ok([...p.unverifiedParts, ...(p.refutedParts || [])].every((u) => u.text.length <= 4000));
+  assert.equal((p.refutedParts || []).length, nRef);
+  assert.ok((p.refutedParts || []).every((u) => u.status === 'REFUTED' && u.id && Number.isSafeInteger(u.rev)));
+  assert.ok(!p.unverifiedParts.some((u) => u.status === 'REFUTED'));
+};
+const idn = (pre, i) => pre + String(i).padStart(7, '0');
+const gen = (n, pre, status, len) => Array.from({ length: n }, (_, i) => ({ id: idn(pre, i), rev: 1, statement: 'x'.repeat(typeof len === 'function' ? len(i) : len), status, basisRefs: [] }));
+
+test('P7-R5.2: граничные случаи бюджета — REFUTED всегда в refutedParts, id/status целы, сумма и PUB_CAP соблюдены, усечение помечено', () => {
+  // 51 CANDIDATE x4000 + 1 REFUTED: REFUTED цел, без пометки
+  let p = K.composePartial(mkS([...gen(51, 'a', 'CANDIDATE', 4000), ...gen(1, 'z', 'REFUTED', 4000)]), [], 1);
+  inv(p, 1); assert.equal(p.refutedParts[0].text.length, 4000); assert.equal(p.refutedParts[0].textTruncated, undefined);
+  assert.equal(p.unverifiedParts.length, 51); assert.ok(p.unverifiedParts.slice(0, 25).every((u) => u.text.length === 4000));
+  assert.ok(p.unverifiedParts.some((u) => u.textTruncated === true), 'непроверенные, не вошедшие в бюджет, помечены');
+  // 60 REFUTED + 60 CANDIDATE
+  p = K.composePartial(mkS([...gen(60, 'r', 'REFUTED', 4000), ...gen(60, 'c', 'CANDIDATE', 4000)]), [], 1);
+  inv(p, 60); assert.equal(p.unverifiedParts.length, 60);
+  assert.ok(p.refutedParts.every((u) => u.text.length > 0));
+  assert.ok(p.unverifiedParts.reduce((n, u) => n + u.text.length, 0) >= 100000, 'непроверенным гарантирована половина бюджета по потребности');
+  // ровно 200000 коротких REFUTED: всё помещается, без пометок
+  p = K.composePartial(mkS(gen(200000, 'r', 'REFUTED', 1)), [], 1);
+  inv(p, 200000); assert.ok(p.refutedParts.every((u) => u.text.length === 1 && u.textTruncated === undefined));
+  // 200001: текст опускается у части/всех, записи целы, помечены
+  p = K.composePartial(mkS(gen(200001, 'r', 'REFUTED', 1)), [], 1);
+  inv(p, 200001); assert.ok(p.refutedParts.every((u) => u.textTruncated === true || u.text.length === 1));
+  assert.ok(p.refutedParts.some((u) => u.text === '' && u.textTruncated === true), 'полностью опущенный текст: id/status целы');
+  // много REFUTED с разной длиной: короткие остаются целыми (уравнивание), длинные усечены
+  p = K.composePartial(mkS(gen(195000, 'r', 'REFUTED', (i) => (i % 39 === 0 ? 4000 : 1))), [], 1);
+  inv(p, 195000);
+  assert.ok(p.refutedParts.filter((u) => u.text.length === 1 && u.textTruncated === undefined).length >= 190000, 'короткие целы');
+  assert.ok(p.refutedParts.some((u) => u.text.length > 0 && u.text.length < 4000 && u.textTruncated === true), 'длинные усечены');
+  // частично усечённый REFUTED
+  p = K.composePartial(mkS([...gen(60, 'r', 'REFUTED', 4000)]), [], 1);
+  inv(p, 60); assert.ok(p.refutedParts.every((u) => u.text.length < 4000 && u.text.length > 0 && u.textTruncated === true));
+  // полное исчерпание бюджета непроверенными: REFUTED сохранены
+  p = K.composePartial(mkS([...gen(100, 'a', 'CANDIDATE', 4000), ...gen(3, 'z', 'REFUTED', 100)]), [], 1);
+  inv(p, 3); assert.ok(p.refutedParts.every((u) => u.text.length === 100));
+  assert.equal(p.unverifiedParts.length, 100); assert.ok(p.unverifiedParts.some((u) => u.text === '' && u.textTruncated === true));
+  // детерминизм
+  const s2 = mkS([...gen(60, 'r', 'REFUTED', 4000), ...gen(60, 'c', 'CANDIDATE', 4000)]);
+  assert.deepEqual(K.composePartial(s2, [], 1), K.composePartial(s2, [], 1));
+  // с verifiedIds то же
+  inv(K.composePartial(s2, [], 1, new Set()), 60);
+});
+test('P7-R5.2: старая публикация без textTruncated читается; textTruncated допустим, но только true', () => {
+  const old = { text: 'a', composedFrom: [], unverifiedParts: [{ kind: 'claim', id: 'k1', rev: 1, status: 'CANDIDATE', text: 'x' }], refutedParts: [{ kind: 'claim', id: 'k2', rev: 1, status: 'REFUTED', text: 'y' }] };
+  assert.ok(K.isPublication(old));
+  const nw = JSON.parse(JSON.stringify(old)); nw.refutedParts[0].textTruncated = true; nw.unverifiedParts[0].textTruncated = true;
+  assert.ok(K.isPublication(nw));
+  nw.refutedParts[0].textTruncated = 'yes';
+  assert.ok(!K.isPublication(nw));
+});
+test('P7-R5.2: через controller.closePartial итог с исчерпанным бюджетом не блокирует закрытие; REFUTED в refutedParts', async () => {
+  const big = Array.from({ length: 51 }, (_, i) => ({ id: 'c' + String(i).padStart(2, '0'), rev: 1, statement: 'у'.repeat(4000), status: 'CANDIDATE', basisRefs: [] }));
+  const cand = [{ id: 'k1', rev: 1, statement: 'x=1', status: 'CANDIDATE', basisRefs: [] }, { id: 'r1', rev: 1, statement: 'z=3', status: 'CANDIDATE', basisRefs: [] }, ...big];
+  const base = (id, c) => ({ id, kind: 'EXPERT_CONFIRMATION', ref: { cycleId: c, step: 1, model: 'Claude' }, provenance: { model: 'Claude', role: 'verify' } });
+  const v = (claim, knowledge) => json({ action: 'VERIFY', reason: 'r', refs: [REF], claim, procedure: proc, ...(knowledge ? { knowledge } : {}) });
+  const wrap = (store) => {
+    const out = {};
+    for (const k of Object.keys(store)) out[k] = typeof store[k] === 'function' ? store[k].bind(store) : store[k];
+    out.getPacket = async (...a) => { const p = await store.getPacket(...a); if (!p?.decision?.detail?.verificationRecord) return p; const q = JSON.parse(JSON.stringify(p)); delete q.decision.detail.verificationRecord.coverageSet; return q; };
+    return out;
+  };
+  const complete = json({ action: 'COMPLETE', reason: 'ok', refs: [REF], verifies: 'k1', knowledge: { bases: [base('b5', 5)], claims: [{ id: 'k1', rev: 2, statement: 'x=1', status: 'SUPPORTED', basisRefs: ['b5'] }] } });
+  const x = await fixture({ models: MODELS, workSchema: work, storeWrap: wrap,
+    analystAnswers: [v('z=3', { claims: cand }), v('x=1', { bases: [base('b3', 3)], claims: [{ id: 'r1', rev: 2, statement: 'z=3', status: 'REFUTED', basisRefs: ['b3'] }] }), complete],
+    verifierAnswers: [ans('CONTRADICTED', [{ id: 'p1', result: 'FAIL', evidence: 'контрпример z=4', counterexample: { input: 'x=2', expected: '4', actual: '3' } }], COV), ans('VERIFIED', [PASS], COV)] });
+  const r = await x.runner.start({ task: 'Solve', maxCalls: 40 });
+  const closed = await closePartial(x.runner, r);
+  const pub = closed.state.finalPublication;
+  assert.ok(pub && K.isPublication(pub), JSON.stringify(closed.state.lastDecision));
+  assert.deepEqual(pub.refutedParts.map((u) => [u.id, u.text]), [['r1', 'z=3']]);
+  assert.ok(!pub.unverifiedParts.some((u) => u.id === 'r1'));
+  assert.equal(pub.unverifiedParts.length, 51);
+  assert.ok(pub.unverifiedParts.some((u) => u.textTruncated === true));
+  assert.ok(sumLen(pub) <= 200000);
+});
+
+test('P7-R5.2: обязательство, усечение контекста и принятое противоречие с текстом 9000 знаков усекаются до PUB_CAP и помечаются textTruncated', () => {
+  const long = 'ж'.repeat(9000);
+  const s = { taskVersion: 1, needsReassessment: [], claims: {}, obligations: { o1: { id: 'o1', rev: 1, status: 'OPEN', statement: long } },
+    contradictions: { x1: { id: 'x1', rev: 1, status: 'ACCEPTED_LIMIT', claimRefs: ['k1', 'k2'] } } };
+  const owner = [{ decision: 'ACCEPT_TRUNCATION', basisId: 'bt', taskVersion: 1, text: long }, { decision: 'ACCEPT_LIMIT', contradictionId: 'x1', taskVersion: 1, text: long }];
+  const p = K.composePartial(s, owner, 1);
+  assert.deepEqual(p.unverifiedParts.map((u) => u.kind).sort(), ['conflict', 'contradiction', 'obligation']);
+  for (const u of p.unverifiedParts) { assert.equal(u.text.length, 4000, u.kind); assert.equal(u.textTruncated, true, u.kind); }
+  assert.ok(K.isPublication(p));
+  // короткие тексты без пометки
+  const q = K.composePartial({ ...s, obligations: { o1: { id: 'o1', rev: 1, status: 'OPEN', statement: 'коротко' } } }, [], 1);
+  assert.equal(q.unverifiedParts[0].textTruncated, undefined);
+});

@@ -578,36 +578,44 @@
   function composePartial(s, ownerEvidence, taskVersion, verifiedIds) {
     const claims = Object.values(s.claims).sort((a, b) => (a.id < b.id ? -1 : 1));
     const ok = claims.filter((c) => claimStands(s, c, ownerEvidence, taskVersion) && (!verifiedIds || verifiedIds.has(c.id)));
-    const view = (c) => ({ kind: 'claim', id: c.id, rev: c.rev, status: c.status, text: String(c.statement || '').slice(0, PUB_CAP) });
+    const view = (c) => ({ kind: 'claim', id: c.id, rev: c.rev, status: c.status, text: String(c.statement || '').slice(0, PUB_CAP), _n: String(c.statement || '').length });
     // P7-R5: опровергнутые утверждения всегда идут отдельным списком, с verifiedIds и без.
     const refuted = claims.filter((c) => c.status === 'REFUTED').map(view);
-    const rest = claims.filter((c) => !ok.includes(c) && c.status !== 'REFUTED').map((c) => ({ kind: 'claim', id: c.id, rev: c.rev, status: c.status, text: String(c.statement || '').slice(0, PUB_CAP) }));
+    const rest = claims.filter((c) => !ok.includes(c) && c.status !== 'REFUTED').map(view);
     // P7-R3 (P1-3): принятое владельцем усечение контекста с конфликтом остаётся в итоге как непроверенная часть.
+    // P7-R5.2: полная длина запоминается до усечения до PUB_CAP, чтобы усечение помечалось textTruncated.
+    const cap = (t) => ({ text: t.slice(0, PUB_CAP), _n: t.length });
     const tv = taskVersion === undefined ? s.taskVersion : taskVersion;
     const trunc = (ownerEvidence || []).filter((e) => e && e.decision === 'ACCEPT_TRUNCATION' && (e.taskVersion === undefined ? 1 : e.taskVersion) === tv)
-      .map((e) => ({ kind: 'conflict', id: String(e.basisId || e.id || 'truncation'), rev: 1, text: String(e.text || '').slice(0, PUB_CAP) }));
+      .map((e) => ({ kind: 'conflict', id: String(e.basisId || e.id || 'truncation'), rev: 1, ...cap(String(e.text || '')) }));
     // P7-R4 (3): ACCEPTED_LIMIT — сохранённое ограничение, а не разрешённое противоречие: остаётся в итоге непроверенной частью.
     const limits = Object.values(s.contradictions || {}).filter((k) => k.status === 'ACCEPTED_LIMIT').sort((a, b) => (a.id < b.id ? -1 : 1))
-      .map((k) => { const ev = [...(ownerEvidence || [])].reverse().find((e) => e && e.decision === 'ACCEPT_LIMIT' && e.contradictionId === k.id); return { kind: 'contradiction', id: k.id, rev: k.rev, text: ('Принято ограничение, противоречие не разрешено: ' + (k.claimRefs || []).join(', ') + (ev && ev.text ? '. ' + ev.text : '')).slice(0, PUB_CAP) }; });
-    const open = openObligations(s).map((o) => ({ kind: 'obligation', id: o.id, rev: o.rev, text: String(o.statement || o.text || '').slice(0, PUB_CAP) }));
+      .map((k) => { const ev = [...(ownerEvidence || [])].reverse().find((e) => e && e.decision === 'ACCEPT_LIMIT' && e.contradictionId === k.id); return { kind: 'contradiction', id: k.id, rev: k.rev, ...cap('Принято ограничение, противоречие не разрешено: ' + (k.claimRefs || []).join(', ') + (ev && ev.text ? '. ' + ev.text : '')) }; });
+    const open = openObligations(s).map((o) => ({ kind: 'obligation', id: o.id, rev: o.rev, ...cap(String(o.statement || o.text || '')) }));
     const text = ok.map((c) => String(c.statement || '')).join('\n').slice(0, PUB_TOTAL);
     // P7-R5.1: глобального предела числа утверждений нет (200 записей — предел одной дельты), поэтому бюджет делится детерминированно:
     // опровергнутые получают его первыми (не больше половины PUB_TOTAL, поровну при нехватке: непустое утверждение не остаётся без текста),
     // остаток отдаётся непроверенным, которые усекаются по порядку.
-    const REF_BUDGET = PUB_TOTAL / 2;
-    const refTotal = refuted.reduce((n, u) => n + u.text.length, 0);
-    const share = refTotal > REF_BUDGET ? Math.max(1, Math.floor(REF_BUDGET / refuted.length)) : PUB_CAP;
-    const refutedParts = refuted.map((u) => ({ ...u, text: u.text.slice(0, share) }));
+    // P7-R5.2: бюджет никогда не блокирует итог и не теряет записи: id/rev/status остаются всегда, а текст, не поместившийся в бюджет или в PUB_CAP,
+    // усекается (возможно, до пустого) и помечается textTruncated:true. Опровергнутые делят бюджет (не меньше половины PUB_TOTAL) по уравниванию:
+    // общий предел длины c — наибольший, при котором сумма min(длина, c) помещается в бюджет; короткие тексты остаются целыми.
+    // Непроверенным гарантирована не более чем половина бюджета (по их потребности), всё остальное — опровергнутым.
+    const REF_BUDGET = PUB_TOTAL - Math.min(PUB_TOTAL / 2, [...rest, ...open, ...trunc, ...limits].reduce((n, u) => n + u.text.length, 0));
+    let lo = 0, hi = PUB_CAP;
+    const used = (c) => refuted.reduce((n, u) => n + Math.min(u.text.length, c), 0);
+    while (lo < hi) { const mid = Math.ceil((lo + hi) / 2); if (used(mid) <= REF_BUDGET) lo = mid; else hi = mid - 1; }
+    const fin = (u, t) => { const { _n, ...r } = u; const full = _n === undefined ? u.text.length : _n; return { ...r, text: t, ...(t.length < full ? { textTruncated: true } : {}) }; };
+    const refutedParts = refuted.map((u) => fin(u, u.text.slice(0, lo)));
     let budget = PUB_TOTAL - refutedParts.reduce((n, u) => n + u.text.length, 0);
-    const unverifiedParts = [...rest, ...open, ...trunc, ...limits].map((u) => { const t = u.text.slice(0, Math.max(0, budget)); budget -= t.length; return { ...u, text: t }; });
+    const unverifiedParts = [...rest, ...open, ...trunc, ...limits].map((u) => { const t = u.text.slice(0, Math.max(0, budget)); budget -= t.length; return fin(u, t); });
     return { text, composedFrom: ok.map(entryOf), unverifiedParts, ...(refutedParts.length ? { refutedParts } : {}) };
   }
   const PUB_KEYS = ['text', 'composedFrom', 'unverifiedParts', 'refutedParts', 'level', 'method'];
   const isPublication = (p) => isObj(p) && Object.keys(p).every((k) => PUB_KEYS.includes(k)) && typeof p.text === 'string' && p.text.length <= PUB_TOTAL && Array.isArray(p.composedFrom) && Array.isArray(p.unverifiedParts)
     && p.composedFrom.every((e) => isObj(e) && Object.keys(e).every((k) => ['claimId', 'rev', 'hash'].includes(k)) && typeof e.claimId === 'string' && Number.isSafeInteger(e.rev) && e.rev >= 1 && /^[0-9a-f]{8}$/.test(e.hash || ''))
-    && (p.refutedParts === undefined || (Array.isArray(p.refutedParts) && p.refutedParts.every((u) => isObj(u) && Object.keys(u).every((k) => ['kind', 'id', 'rev', 'status', 'text'].includes(k)) && u.kind === 'claim' && typeof u.id === 'string' && Number.isSafeInteger(u.rev) && typeof u.text === 'string' && u.text.length <= PUB_CAP)))
+    && (p.refutedParts === undefined || (Array.isArray(p.refutedParts) && p.refutedParts.every((u) => isObj(u) && Object.keys(u).every((k) => ['kind', 'id', 'rev', 'status', 'text', 'textTruncated'].includes(k)) && u.kind === 'claim' && (u.textTruncated === undefined || u.textTruncated === true) && typeof u.id === 'string' && Number.isSafeInteger(u.rev) && typeof u.text === 'string' && u.text.length <= PUB_CAP)))
     && p.unverifiedParts.reduce((n, u) => n + (u && typeof u.text === 'string' ? u.text.length : 0), 0) + (p.refutedParts || []).reduce((n, u) => n + (u && typeof u.text === 'string' ? u.text.length : 0), 0) <= PUB_TOTAL
-    && p.unverifiedParts.every((u) => isObj(u) && Object.keys(u).every((k) => ['kind', 'id', 'rev', 'status', 'text'].includes(k)) && u.text.length <= PUB_CAP && ['claim', 'obligation', 'conflict', 'contradiction'].includes(u.kind) && typeof u.id === 'string' && Number.isSafeInteger(u.rev) && typeof u.text === 'string' && (u.kind !== 'claim' || typeof u.status === 'string'))
+    && p.unverifiedParts.every((u) => isObj(u) && Object.keys(u).every((k) => ['kind', 'id', 'rev', 'status', 'text', 'textTruncated'].includes(k)) && u.text.length <= PUB_CAP && ['claim', 'obligation', 'conflict', 'contradiction'].includes(u.kind) && (u.textTruncated === undefined || u.textTruncated === true) && typeof u.id === 'string' && Number.isSafeInteger(u.rev) && typeof u.text === 'string' && (u.kind !== 'claim' || typeof u.status === 'string'))
     && (p.level === undefined || LEVEL_ORDER.includes(p.level)) && (p.method === undefined || typeof p.method === 'string');
 
   const api = Object.freeze({ openContradictions, FORMAT, EVIDENCE_CONTRACT, coversOf, OWNER_INPUT_MAX, PROCEDURE_MAX, STANDARDS, DEFAULT_STANDARD_KEY, INDEPENDENCE_ORDER, LEVEL_ORDER, independenceRank, levelRank, standardByKey, standardOf, isStandard, normStatement, isCounterexample, textHash, currentTaskVersion, lastOwnerResult, claimStands, entryOf, composePartial, isPublication, normalizeOwnerInput, KnowledgeError, refusalId, applyDelta, applyTaskVersion, fold, emptyState, openObligations, pendingReassessment, partialBases, load, projection });
