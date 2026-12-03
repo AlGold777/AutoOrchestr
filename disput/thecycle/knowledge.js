@@ -146,6 +146,14 @@
       if (!lc || !link || link.id !== m[1] || (link.rev !== null && link.rev !== Number(m[2]))) return false;
       if (normStatement(r.claim) !== normStatement(lc.statement)) return false;
       const rev = Number(m[2]);
+      // P7-R4 (2): основание не должно быть устаревшим: утверждение не опровергнуто/оспорено, не помечено к переоценке, и позже нет независимой проверки того же утверждения с противоположным вердиктом.
+      if (lc.status === 'REFUTED' || lc.status === 'DISPUTED' || flagged.has('claim:' + m[1])) return false;
+      const laterOpposite = [...(ctx?.packets?.values() || [])].some((q) => {
+        const x = q.cycleId > b.ref.cycleId && q.cycleId <= cycleId && VERIFY_REF.test(q.pipelineRef || '') ? q.decision?.detail?.verificationRecord : null;
+        const mm = x && /^(.+)@(\d+)$/.exec(x.claimRef || '');
+        return !!mm && mm[1] === m[1] && Number(mm[2]) >= rev && GOOD_VERDICT.REFUTED.includes(x.verdict) && ['FRESH_TAB_OTHER_MODEL', 'DIFFERENT_MODEL'].includes(x.independence);
+      });
+      if (laterOpposite) return false;
       return rev === lc.rev || (!!lc.groundRev && lc.groundRev.at === lc.rev && rev >= lc.groundRev.from && rev <= lc.groundRev.at);
     };
     const basisOk = (list) => Array.isArray(list) && list.every((id) => s.bases[id]);
@@ -381,6 +389,8 @@
       while (vi < versions.length && versions[vi].atCycle <= p.cycleId) state = applyTaskVersion(state, versions[vi++].taskVersion);
       const strict = !!p.fresh || (typeof p.evidenceContractVersion === 'string' && p.evidenceContractVersion !== '');
       if (p.knowledge !== undefined && p.knowledge !== null) state = applyDelta(state, strict ? p.knowledge : legacyMethods(p.knowledge), p.cycleId, strict ? ctx : { ...ctx, legacy: true });
+      // P7-R4 (4): закрытие, записанное без привязки к ревизиям (старый пакет), не доказуемо: противоречие снова OPEN, история сохраняется в reopenedFrom.
+      if (!strict) for (const k of Object.values(state.contradictions)) if (k.status !== 'OPEN' && !k.settled) { k.reopenedFrom = { status: k.status, legacy: true }; k.status = 'OPEN'; }
     }
     while (vi < versions.length) state = applyTaskVersion(state, versions[vi++].taskVersion);
     return state;
@@ -575,10 +585,13 @@
     const tv = taskVersion === undefined ? s.taskVersion : taskVersion;
     const trunc = (ownerEvidence || []).filter((e) => e && e.decision === 'ACCEPT_TRUNCATION' && (e.taskVersion === undefined ? 1 : e.taskVersion) === tv)
       .map((e) => ({ kind: 'conflict', id: String(e.basisId || e.id || 'truncation'), rev: 1, text: String(e.text || '').slice(0, PUB_CAP) }));
+    // P7-R4 (3): ACCEPTED_LIMIT — сохранённое ограничение, а не разрешённое противоречие: остаётся в итоге непроверенной частью.
+    const limits = Object.values(s.contradictions || {}).filter((k) => k.status === 'ACCEPTED_LIMIT').sort((a, b) => (a.id < b.id ? -1 : 1))
+      .map((k) => { const ev = [...(ownerEvidence || [])].reverse().find((e) => e && e.decision === 'ACCEPT_LIMIT' && e.contradictionId === k.id); return { kind: 'contradiction', id: k.id, rev: k.rev, text: ('Принято ограничение, противоречие не разрешено: ' + (k.claimRefs || []).join(', ') + (ev && ev.text ? '. ' + ev.text : '')).slice(0, PUB_CAP) }; });
     const open = openObligations(s).map((o) => ({ kind: 'obligation', id: o.id, rev: o.rev, text: String(o.statement || o.text || '').slice(0, PUB_CAP) }));
     const text = ok.map((c) => String(c.statement || '')).join('\n').slice(0, PUB_TOTAL);
     let budget = PUB_TOTAL;
-    const unverifiedParts = [...rest, ...open, ...trunc].map((u) => { const t = u.text.slice(0, budget); budget -= t.length; return { ...u, text: t }; });
+    const unverifiedParts = [...rest, ...open, ...trunc, ...limits].map((u) => { const t = u.text.slice(0, budget); budget -= t.length; return { ...u, text: t }; });
     const refutedParts = refuted.map((u) => { const t = u.text.slice(0, Math.max(0, budget)); budget -= t.length; return { ...u, text: t }; });
     return { text, composedFrom: ok.map(entryOf), unverifiedParts, ...(refutedParts.length ? { refutedParts } : {}) };
   }
@@ -587,7 +600,7 @@
     && p.composedFrom.every((e) => isObj(e) && Object.keys(e).every((k) => ['claimId', 'rev', 'hash'].includes(k)) && typeof e.claimId === 'string' && Number.isSafeInteger(e.rev) && e.rev >= 1 && /^[0-9a-f]{8}$/.test(e.hash || ''))
     && (p.refutedParts === undefined || (Array.isArray(p.refutedParts) && p.refutedParts.every((u) => isObj(u) && Object.keys(u).every((k) => ['kind', 'id', 'rev', 'status', 'text'].includes(k)) && u.kind === 'claim' && typeof u.id === 'string' && Number.isSafeInteger(u.rev) && typeof u.text === 'string' && u.text.length <= PUB_CAP)))
     && p.unverifiedParts.reduce((n, u) => n + (u && typeof u.text === 'string' ? u.text.length : 0), 0) <= PUB_TOTAL
-    && p.unverifiedParts.every((u) => isObj(u) && Object.keys(u).every((k) => ['kind', 'id', 'rev', 'status', 'text'].includes(k)) && u.text.length <= PUB_CAP && ['claim', 'obligation', 'conflict'].includes(u.kind) && typeof u.id === 'string' && Number.isSafeInteger(u.rev) && typeof u.text === 'string' && (u.kind !== 'claim' || typeof u.status === 'string'))
+    && p.unverifiedParts.every((u) => isObj(u) && Object.keys(u).every((k) => ['kind', 'id', 'rev', 'status', 'text'].includes(k)) && u.text.length <= PUB_CAP && ['claim', 'obligation', 'conflict', 'contradiction'].includes(u.kind) && typeof u.id === 'string' && Number.isSafeInteger(u.rev) && typeof u.text === 'string' && (u.kind !== 'claim' || typeof u.status === 'string'))
     && (p.level === undefined || LEVEL_ORDER.includes(p.level)) && (p.method === undefined || typeof p.method === 'string');
 
   const api = Object.freeze({ openContradictions, FORMAT, EVIDENCE_CONTRACT, coversOf, OWNER_INPUT_MAX, PROCEDURE_MAX, STANDARDS, DEFAULT_STANDARD_KEY, INDEPENDENCE_ORDER, LEVEL_ORDER, independenceRank, levelRank, standardByKey, standardOf, isStandard, normStatement, isCounterexample, textHash, currentTaskVersion, lastOwnerResult, claimStands, entryOf, composePartial, isPublication, normalizeOwnerInput, KnowledgeError, refusalId, applyDelta, applyTaskVersion, fold, emptyState, openObligations, pendingReassessment, partialBases, load, projection });

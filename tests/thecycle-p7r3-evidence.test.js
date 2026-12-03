@@ -239,3 +239,49 @@ test('ревью 3 (1): сужение набора claimRefs через ста�
   assert.equal(wide.contradictions.x1.status, 'OPEN');
   assert.deepEqual(wide.contradictions.x1.claimRefs, ['k1', 'k2', 'k3']);
 });
+
+test('P7-R4 (2): устаревшее VERIFIED-основание (позже независимая проверка с противоположным вердиктом, пометка к переоценке) противоречие не разрешает', () => {
+  const bv = basis('bv', 3, 'EXPERT_CONFIRMATION', { claimId: 'k1' });
+  const base = [two(), rec(3, { bases: [bv] }, 'k1@1', 'a')];
+  const resolve = { fresh: true, cycleId: 5, knowledge: { contradictions: [{ id: 'x1', rev: 1, status: 'RESOLVED', claimRefs: ['k1', 'k2'], basisRefs: ['bv'] }] } };
+  assert.equal(K.fold([...base, resolve]).contradictions.x1.status, 'RESOLVED', 'без противоположной проверки разрешает');
+  const refuted = rec(4, {}, 'k1@1', 'a', [], { verdict: 'CONTRADICTED' });
+  assert.equal(code(() => K.fold([...base, refuted, resolve])), 'KNOWLEDGE_NO_BASIS', 'позже независимое опровержение');
+  const weak = rec(4, {}, 'k1@1', 'a', [], { verdict: 'CONTRADICTED', independence: 'SAME_MODEL' });
+  assert.equal(K.fold([...base, weak, resolve]).contradictions.x1.status, 'RESOLVED', 'недостаточно независимое опровержение не учитывается');
+  // участник DISPUTED с настоящим основанием (ответ модели) той же ревизии, что проверена
+  const bm = basis('bm', 1, 'MODEL_ANSWER');
+  const disp = { fresh: true, cycleId: 1, knowledge: { bases: [bm], claims: [{ id: 'k1', rev: 1, statement: 'a', status: 'DISPUTED', basisRefs: ['bm'] }, { id: 'k2', rev: 1, statement: 'b', status: 'CANDIDATE', basisRefs: [] }] } };
+  assert.equal(K.fold([disp, rec(3, { bases: [bv] }, 'k1@1', 'a')]).claims.k1.status, 'DISPUTED');
+  assert.equal(code(() => K.fold([disp, rec(3, { bases: [bv] }, 'k1@1', 'a'), resolve])), 'KNOWLEDGE_NO_BASIS', 'утверждение оспорено');
+});
+
+test('P7-R4 (2): пометка claim:<id> в needsReassessment делает VERIFIED-основание устаревшим', () => {
+  const cl = (id, rev, extra = {}) => ({ id, rev, statement: id === 'k1' ? 'a' : id, status: 'CANDIDATE', basisRefs: [], ...extra });
+  const first = { fresh: true, cycleId: 1, knowledge: { claims: [cl('k3', 1), cl('k1', 1, { dependsOn: ['k3:1'] }), cl('k2', 1)] } };
+  const bv = basis('bv', 3, 'EXPERT_CONFIRMATION', { claimId: 'k1' });
+  const verified = rec(3, { bases: [bv] }, 'k1@1', 'a');
+  const resolve = { fresh: true, cycleId: 5, knowledge: { contradictions: [{ id: 'x1', rev: 1, status: 'RESOLVED', claimRefs: ['k1', 'k2'], basisRefs: ['bv'] }] } };
+  assert.equal(K.fold([first, verified, resolve]).contradictions.x1.status, 'RESOLVED', 'без изменения зависимости разрешает');
+  const change = { fresh: true, cycleId: 4, knowledge: { claims: [cl('k3', 2)] } };
+  const s = K.fold([first, verified, change]);
+  assert.ok(s.needsReassessment.includes('claim:k1'), 'k1 помечен к переоценке');
+  assert.equal(code(() => K.fold([first, verified, change, resolve])), 'KNOWLEDGE_NO_BASIS');
+});
+
+test('P7-R4 (4): старые RESOLVED/ACCEPTED_LIMIT без settled (пакеты без версии контракта) при fold становятся OPEN с историей; заново подтверждаются по правилам P7-R3', () => {
+  const ent = { basisId: 'bo', taskVersion: 1, revs: { k1: 1, k2: 1 }, contradictionId: 'x1', decision: 'ACCEPT_LIMIT', text: 'принято' };
+  const old = (status) => ({ cycleId: 2, knowledge: { bases: [basis('bo', 2, 'OWNER_EVIDENCE')], contradictions: [{ id: 'x1', rev: 1, status, claimRefs: ['k1', 'k2'], basisRefs: ['bo'] }] } });
+  const oldFirst = { cycleId: 1, knowledge: two().knowledge };
+  for (const st of ['RESOLVED', 'ACCEPTED_LIMIT']) {
+    const s = K.fold([oldFirst, old(st)], [], [ent]);
+    assert.equal(s.contradictions.x1.status, 'OPEN', st);
+    assert.equal(s.contradictions.x1.reopenedFrom.status, st);
+    assert.equal(K.openContradictions(s).length, 1);
+  }
+  // новое подтверждение по правилам P7-R3 (strict-пакет с записью владельца) закрывает, с settled
+  const again = { fresh: true, cycleId: 3, knowledge: { contradictions: [{ id: 'x1', rev: 2, status: 'ACCEPTED_LIMIT', claimRefs: ['k1', 'k2'], basisRefs: ['bo'] }] } };
+  const s2 = K.fold([oldFirst, old('ACCEPTED_LIMIT'), again], [], [ent]);
+  assert.equal(s2.contradictions.x1.status, 'ACCEPTED_LIMIT');
+  assert.ok(s2.contradictions.x1.settled);
+});

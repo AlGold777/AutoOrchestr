@@ -101,7 +101,7 @@ function solutionText(sol){
  if(!sol)return 'не передан';
  const lines=['версия задачи: '+sol.taskVersion,'результаты (все, включая опровергнутые):'];
  if(!sol.claims.length)lines.push('нет');
- for(const c of sol.claims)lines.push(c.id+'@'+c.rev+' ['+c.status+']'+(c.covers&&c.covers.length?' (закрывает обязательства: '+c.covers.join(', ')+')':'')+': '+cut(c.statement,SOLUTION_TEXT));
+ for(const c of sol.claims)lines.push(c.id+'@'+c.rev+' ['+c.status+']'+(c.covers&&c.covers.length?' (закрывает обязательства: '+c.covers.join(', ')+')':'')+(c.dependsOn&&c.dependsOn.length?' (зависит от: '+c.dependsOn.join(', ')+')':'')+': '+cut(c.statement,SOLUTION_TEXT));
  lines.push('обязательства (открытые и закрытые):');
  if(!sol.obligations.length)lines.push('нет');
  for(const o of sol.obligations)lines.push(o.id+' ['+o.status+']: '+cut(o.text,SOLUTION_TEXT)+(o.status==='CLOSED'?' | основание закрытия: '+((o.closeBasisRefs||[]).join(', ')||'нет'):''));
@@ -687,6 +687,8 @@ function createPolicy({registry,models=null,validateSchema=null,estimateCalls=nu
    const lacks=[];let publication=null;
    // P7-R3 (P1-3): владелец принял усечение контекста с неразрешённым конфликтом первичного ответа: решение VERIFIED_SOLUTION получить не может, максимум PARTIAL_COMPLETE.
    if((state.ownerEvidence||[]).some(e=>e&&e.decision==='ACCEPT_TRUNCATION'&&(e.taskVersion===undefined?1:e.taskVersion)===curTaskVersion(state)))lacks.push('владелец принял усечение контекста с неразрешённым конфликтом первичного ответа: решение не проверено полностью');
+   // P7-R4 (3): принятое владельцем ограничение (ACCEPTED_LIMIT) — не разрешённое противоречие: итог не VERIFIED_SOLUTION, а PARTIAL_COMPLETE с явной записью.
+   if(registryUsed)for(const k of Object.values(knownState.contradictions||{}).filter(k=>k.status==='ACCEPTED_LIMIT').sort((a,b)=>a.id<b.id?-1:1))lacks.push('противоречие '+k.id+' принято владельцем как ограничение, не разрешено: решение не проверено полностью');
    if(proven){
     // P6: VERIFIED_SOLUTION только по реестру знаний: проверка относится к ревизии конкретного утверждения, стандарт исследования действующий.
     const errs=[];const c=d.verifies?knownClaims[d.verifies]:null;

@@ -153,6 +153,16 @@ test('ревью 2 (3): coverageSet без covers у утверждения с c
   assert.doesNotMatch(JSON.stringify(r3.state.lastDecision.detail?.errors || []), /старый формат coverageSet/);
 });
 
+test('P7-R4 (1): проверяющий получает dependsOn утверждений в тексте запроса', async () => {
+  const kn = { claims: [{ id: 'k3', rev: 1, statement: 'опора', status: 'CANDIDATE', basisRefs: [] }, { id: 'k1', rev: 1, statement: 'x=1', status: 'CANDIDATE', basisRefs: [], dependsOn: ['k3:1'] }] };
+  const v = json({ action: 'VERIFY', reason: 'r', refs: [REF], claim: 'x=1', procedure: proc, knowledge: kn });
+  const x = await fixture({ models: MODELS, workSchema: work, analystAnswers: [v, cont, cont], verifierAnswers: [ans('VERIFIED', [PASS], COV)] });
+  await x.runner.start({ task: 'Solve', maxCalls: 20 });
+  const sent = x.sent.find((s) => isVerifier(s.text)).text;
+  assert.match(sent, /k1@1 \[CANDIDATE\] \(зависит от: k3:1\): x=1/);
+  assert.doesNotMatch(sent, /k3@1 \[CANDIDATE\] \(зависит/);
+});
+
 // ---------- P5 ----------
 const cl = (id, status, extra = {}) => ({ id, rev: 1, statement: 'текст ' + id, status, basisRefs: [], ...extra });
 test('P5: composePartial — проверенное, SUPPORTED непроверенное, REFUTED, CANDIDATE/DISPUTED, needsReassessment; ничего не теряется', () => {
@@ -210,4 +220,36 @@ test('P7: без журнала отправки ссылка на источн�
   const r = await x.runner.start({ task: 'Solve', maxCalls: 20 });
   const rec = (await x.store.getPacket(r.researchId, 3)).decision.detail.verificationRecord;
   assert.equal(rec.requestSource, undefined);
+});
+
+test('P7-R4 (3): ACCEPTED_LIMIT — сохранённое ограничение: итог не VERIFIED_SOLUTION, PARTIAL_COMPLETE, запись kind:contradiction в unverifiedParts и в lacks', async () => {
+  const cl = (id, st) => ({ id, rev: 1, statement: st, status: 'CANDIDATE', basisRefs: [] });
+  const kn = { claims: [cl('k1', 'x=1'), cl('k2', 'a'), cl('k3', 'b')] };
+  const v = json({ action: 'VERIFY', reason: 'r', refs: [REF], claim: 'x=1', procedure: proc, knowledge: kn });
+  const own = { id: 'bo', kind: 'OWNER_EVIDENCE', ref: { cycleId: 3, runId: 'r3', eventId: 'e' }, provenance: { model: 'M', role: 'work' } };
+  const sup = (withLimit) => ({ bases: [{ id: 'b2', kind: 'EXPERT_CONFIRMATION', ref: { cycleId: 3, step: 1, model: 'Claude' }, provenance: { model: 'Claude', role: 'verify' } }, ...(withLimit ? [own] : [])],
+    claims: [{ id: 'k1', rev: 2, statement: 'x=1', status: 'SUPPORTED', basisRefs: ['b2'] }],
+    ...(withLimit ? { contradictions: [{ id: 'x1', rev: 1, status: 'ACCEPTED_LIMIT', claimRefs: ['k2', 'k3'], basisRefs: ['bo'] }] } : {}) });
+  const entry = { basisId: 'bo', taskVersion: 1, revs: { k2: 1, k3: 1 }, contradictionId: 'x1', decision: 'ACCEPT_LIMIT', text: 'принимаю ограничение' };
+  const run = async (withLimit) => {
+    const wrap = (store) => {
+      const out = {};
+      for (const k of Object.keys(store)) out[k] = typeof store[k] === 'function' ? store[k].bind(store) : store[k];
+      out.load = async (...a) => { const s = await store.load(...a); return s && withLimit ? { ...s, ownerEvidence: [...(s.ownerEvidence || []), entry] } : s; };
+      return out;
+    };
+    const complete = json({ action: 'COMPLETE', reason: 'ok', refs: [REF], verifies: 'k1', knowledge: sup(withLimit) });
+    const x = await fixture({ models: MODELS, workSchema: work, analystAnswers: [v, complete], verifierAnswers: [ans('VERIFIED', [PASS], COV)], storeWrap: wrap });
+    return x.runner.start({ task: 'Solve', maxCalls: 20 });
+  };
+  const ctl = await run(false);
+  assert.equal(ctl.state.finalStatus, 'VERIFIED_SOLUTION', 'контроль: без ограничения решение проверено');
+  const r = await run(true);
+  assert.equal(r.state.lastDecision.reason, 'PARTIAL_COMPLETE', JSON.stringify(r.state.lastDecision));
+  assert.match(JSON.stringify(r.state.lastDecision.detail.errors), /x1.*ограничени/);
+  assert.notEqual(r.state.finalStatus, 'VERIFIED_SOLUTION');
+  // публикация содержит явную запись
+  const part = K.composePartial({ ...K.emptyState(), claims: {}, contradictions: { x1: { id: 'x1', rev: 1, status: 'ACCEPTED_LIMIT', claimRefs: ['k2', 'k3'] } } }, [entry], 1);
+  assert.deepEqual(part.unverifiedParts.map((u) => [u.kind, u.id]), [['contradiction', 'x1']]);
+  assert.ok(K.isPublication(part));
 });
