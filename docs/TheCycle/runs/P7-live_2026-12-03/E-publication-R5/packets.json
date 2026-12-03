@@ -1,0 +1,419 @@
+[
+ {
+  "researchId": "circle-179c7444-8e61-4255-8617-a579774fb650",
+  "cycleId": 1,
+  "runId": "circle-179c7444-8e61-4255-8617-a579774fb650:cycle:1",
+  "pipelineRef": "thecycle:circle:circle-179c7444-8e61-4255-8617-a579774fb650:schema:1",
+  "parentStateVersion": 6,
+  "journalEventCount": 5,
+  "resultEventId": "RUN_RESULT",
+  "status": "RECORDED_RESULT",
+  "usedCalls": 2,
+  "decision": {
+   "action": "CONTINUE",
+   "reason": "ANALYST_NEXT",
+   "stateVersion": 8
+  }
+ },
+ {
+  "researchId": "circle-179c7444-8e61-4255-8617-a579774fb650",
+  "cycleId": 2,
+  "runId": "circle-179c7444-8e61-4255-8617-a579774fb650:cycle:2",
+  "pipelineRef": "thecycle:circle:circle-179c7444-8e61-4255-8617-a579774fb650:analyst:1",
+  "parentStateVersion": 15,
+  "journalEventCount": 5,
+  "resultEventId": "RUN_RESULT",
+  "status": "RECORDED_RESULT",
+  "usedCalls": 1,
+  "decision": {
+   "action": "CONTINUE",
+   "reason": "VERIFY_NEXT",
+   "stateVersion": 17,
+   "detail": {
+    "action": "VERIFY",
+    "reason": "проверить 365",
+    "claim": "в году 365 дней",
+    "verifier": "Claude",
+    "independence": "FRESH_TAB_OTHER_MODEL",
+    "claimRef": "k1@1",
+    "refs": [
+     "cycle=1 step=1 model=GPT"
+    ],
+    "procedure": [
+     {
+      "id": "p1",
+      "check": "пересчитать вручную"
+     }
+    ]
+   }
+  },
+  "knowledge": {
+   "knowledgeFormat": 1,
+   "claims": [
+    {
+     "id": "k1",
+     "rev": 1,
+     "statement": "в году 365 дней",
+     "status": "CANDIDATE",
+     "basisRefs": []
+    },
+    {
+     "id": "k2",
+     "rev": 1,
+     "statement": "в году 358 дней",
+     "status": "CANDIDATE",
+     "basisRefs": []
+    },
+    {
+     "id": "k3",
+     "rev": 1,
+     "statement": "февраль содержит 28 дней",
+     "status": "CANDIDATE",
+     "basisRefs": []
+    }
+   ]
+  },
+  "evidenceContractVersion": "P7-R3"
+ },
+ {
+  "researchId": "circle-179c7444-8e61-4255-8617-a579774fb650",
+  "cycleId": 3,
+  "runId": "circle-179c7444-8e61-4255-8617-a579774fb650:cycle:3",
+  "pipelineRef": "thecycle:circle:circle-179c7444-8e61-4255-8617-a579774fb650:verify:c2",
+  "parentStateVersion": 24,
+  "journalEventCount": 5,
+  "resultEventId": "RUN_RESULT",
+  "status": "RECORDED_RESULT",
+  "usedCalls": 1,
+  "decision": {
+   "action": "CONTINUE",
+   "reason": "ANALYST_NEXT",
+   "stateVersion": 26,
+   "detail": {
+    "action": "VERIFY",
+    "reason": "verdict VERIFIED",
+    "verificationRecord": {
+     "claim": "в году 365 дней",
+     "procedure": [
+      {
+       "id": "p1",
+       "check": "пересчитать вручную"
+      }
+     ],
+     "verdict": "VERIFIED",
+     "checks": [
+      {
+       "id": "p1",
+       "result": "PASS",
+       "evidence": "31*7+30*4+28=365"
+      }
+     ],
+     "independence": "FRESH_TAB_OTHER_MODEL",
+     "verifierModel": "Claude",
+     "analystModel": "GPT",
+     "limitations": [],
+     "method": "TARGETED_AUDIT",
+     "scope": "CLAIM",
+     "coverage": "PASS",
+     "coverageEvidence": "набор результатов покрыт",
+     "coverageSet": {
+      "taskVersion": 1,
+      "claims": [
+       {
+        "id": "k1",
+        "rev": 1,
+        "status": "CANDIDATE",
+        "hash": "28298b04",
+        "covers": [],
+        "dependsOn": []
+       },
+       {
+        "id": "k2",
+        "rev": 1,
+        "status": "CANDIDATE",
+        "hash": "dd0648c2",
+        "covers": [],
+        "dependsOn": []
+       },
+       {
+        "id": "k3",
+        "rev": 1,
+        "status": "CANDIDATE",
+        "hash": "c6178c80",
+        "covers": [],
+        "dependsOn": []
+       }
+      ],
+      "obligations": []
+     },
+     "requestSource": {
+      "runId": "circle-179c7444-8e61-4255-8617-a579774fb650:cycle:3",
+      "event": "DISPATCH_PROMPT",
+      "eventId": "DISPATCH_PROMPT:circle-179c7444-8e61-4255-8617-a579774fb650:cycle:3:batch:1",
+      "model": "Claude",
+      "sha256": "3e76af8806f4843365f0d03517a3dfc7ace33863b0963bd20dbafbdb795197d6",
+      "procedureVersion": 2,
+      "cycleId": 3
+     },
+     "level": "EXPERT_SUPPORTED",
+     "standardVersion": 1,
+     "taskVersion": 1,
+     "claimRef": "k1@1"
+    }
+   }
+  }
+ },
+ {
+  "researchId": "circle-179c7444-8e61-4255-8617-a579774fb650",
+  "cycleId": 4,
+  "runId": "circle-179c7444-8e61-4255-8617-a579774fb650:cycle:4",
+  "pipelineRef": "thecycle:circle:circle-179c7444-8e61-4255-8617-a579774fb650:analyst:1",
+  "parentStateVersion": 33,
+  "journalEventCount": 5,
+  "resultEventId": "RUN_RESULT",
+  "status": "RECORDED_RESULT",
+  "usedCalls": 1,
+  "decision": {
+   "action": "CONTINUE",
+   "reason": "ANALYST_CONTINUE",
+   "stateVersion": 35,
+   "detail": {
+    "action": "CONTINUE",
+    "reason": "фиксируем подтверждение",
+    "refs": [
+     "cycle=1 step=1 model=GPT"
+    ]
+   }
+  },
+  "knowledge": {
+   "knowledgeFormat": 1,
+   "bases": [
+    {
+     "id": "b2",
+     "kind": "EXPERT_CONFIRMATION",
+     "ref": {
+      "cycleId": 3,
+      "step": 1,
+      "model": "Claude",
+      "claimId": "k1"
+     },
+     "provenance": {
+      "model": "Claude",
+      "role": "verify"
+     }
+    }
+   ],
+   "claims": [
+    {
+     "id": "k1",
+     "rev": 2,
+     "statement": "в году 365 дней",
+     "status": "SUPPORTED",
+     "basisRefs": [
+      "b2"
+     ]
+    }
+   ]
+  },
+  "evidenceContractVersion": "P7-R3"
+ },
+ {
+  "researchId": "circle-179c7444-8e61-4255-8617-a579774fb650",
+  "cycleId": 5,
+  "runId": "circle-179c7444-8e61-4255-8617-a579774fb650:cycle:5",
+  "pipelineRef": "thecycle:circle:circle-179c7444-8e61-4255-8617-a579774fb650:schema:1",
+  "parentStateVersion": 42,
+  "journalEventCount": 5,
+  "resultEventId": "RUN_RESULT",
+  "status": "RECORDED_RESULT",
+  "usedCalls": 2,
+  "decision": {
+   "action": "CONTINUE",
+   "reason": "ANALYST_NEXT",
+   "stateVersion": 44
+  }
+ },
+ {
+  "researchId": "circle-179c7444-8e61-4255-8617-a579774fb650",
+  "cycleId": 6,
+  "runId": "circle-179c7444-8e61-4255-8617-a579774fb650:cycle:6",
+  "pipelineRef": "thecycle:circle:circle-179c7444-8e61-4255-8617-a579774fb650:analyst:1",
+  "parentStateVersion": 51,
+  "journalEventCount": 5,
+  "resultEventId": "RUN_RESULT",
+  "status": "RECORDED_RESULT",
+  "usedCalls": 1,
+  "decision": {
+   "action": "CONTINUE",
+   "reason": "VERIFY_NEXT",
+   "stateVersion": 53,
+   "detail": {
+    "action": "VERIFY",
+    "reason": "проверить 358",
+    "claim": "в году 358 дней",
+    "verifier": "Claude",
+    "independence": "FRESH_TAB_OTHER_MODEL",
+    "claimRef": "k2@1",
+    "refs": [
+     "cycle=1 step=1 model=DeepSeek"
+    ],
+    "procedure": [
+     {
+      "id": "p1",
+      "check": "пересчитать вручную"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "researchId": "circle-179c7444-8e61-4255-8617-a579774fb650",
+  "cycleId": 7,
+  "runId": "circle-179c7444-8e61-4255-8617-a579774fb650:cycle:7",
+  "pipelineRef": "thecycle:circle:circle-179c7444-8e61-4255-8617-a579774fb650:verify:c6",
+  "parentStateVersion": 60,
+  "journalEventCount": 5,
+  "resultEventId": "RUN_RESULT",
+  "status": "RECORDED_RESULT",
+  "usedCalls": 1,
+  "decision": {
+   "action": "CONTINUE",
+   "reason": "ANALYST_NEXT",
+   "stateVersion": 62,
+   "detail": {
+    "action": "VERIFY",
+    "reason": "verdict CONTRADICTED",
+    "verificationRecord": {
+     "claim": "в году 358 дней",
+     "procedure": [
+      {
+       "id": "p1",
+       "check": "пересчитать вручную"
+      }
+     ],
+     "verdict": "CONTRADICTED",
+     "checks": [
+      {
+       "id": "p1",
+       "result": "FAIL",
+       "evidence": "31*7+30*4+28=365, а не 358",
+       "counterexample": {
+        "input": "февраль невисокосного года",
+        "expected": "28 дней",
+        "actual": "21 день по ответу DeepSeek"
+       }
+      }
+     ],
+     "independence": "FRESH_TAB_OTHER_MODEL",
+     "verifierModel": "Claude",
+     "analystModel": "GPT",
+     "limitations": [],
+     "method": "TARGETED_AUDIT",
+     "scope": "CLAIM",
+     "coverage": "PASS",
+     "coverageEvidence": "набор результатов покрыт",
+     "coverageSet": {
+      "taskVersion": 1,
+      "claims": [
+       {
+        "id": "k1",
+        "rev": 2,
+        "status": "SUPPORTED",
+        "hash": "28298b04",
+        "covers": [],
+        "dependsOn": []
+       },
+       {
+        "id": "k2",
+        "rev": 1,
+        "status": "CANDIDATE",
+        "hash": "dd0648c2",
+        "covers": [],
+        "dependsOn": []
+       },
+       {
+        "id": "k3",
+        "rev": 1,
+        "status": "CANDIDATE",
+        "hash": "c6178c80",
+        "covers": [],
+        "dependsOn": []
+       }
+      ],
+      "obligations": []
+     },
+     "requestSource": {
+      "runId": "circle-179c7444-8e61-4255-8617-a579774fb650:cycle:7",
+      "event": "DISPATCH_PROMPT",
+      "eventId": "DISPATCH_PROMPT:circle-179c7444-8e61-4255-8617-a579774fb650:cycle:7:batch:1",
+      "model": "Claude",
+      "sha256": "dfe831e857dfd5325c9d9e617e783b28c324ead1777be0e1f64fd30165959a8a",
+      "procedureVersion": 2,
+      "cycleId": 7
+     },
+     "level": "EXPERT_SUPPORTED",
+     "standardVersion": 1,
+     "taskVersion": 1,
+     "claimRef": "k2@1"
+    }
+   }
+  }
+ },
+ {
+  "researchId": "circle-179c7444-8e61-4255-8617-a579774fb650",
+  "cycleId": 8,
+  "runId": "circle-179c7444-8e61-4255-8617-a579774fb650:cycle:8",
+  "pipelineRef": "thecycle:circle:circle-179c7444-8e61-4255-8617-a579774fb650:analyst:1",
+  "parentStateVersion": 69,
+  "journalEventCount": 5,
+  "resultEventId": "RUN_RESULT",
+  "status": "RECORDED_RESULT",
+  "usedCalls": 1,
+  "decision": {
+   "action": "PAUSE",
+   "reason": "PARTIAL_COMPLETE",
+   "stateVersion": 71,
+   "detail": {
+    "action": "COMPLETE",
+    "reason": "итог",
+    "refs": [
+     "cycle=1 step=1 model=GPT"
+    ],
+    "errors": [
+     "лучшие кандидаты: k1 [SUPPORTED], k3 [CANDIDATE]"
+    ]
+   }
+  },
+  "knowledge": {
+   "knowledgeFormat": 1,
+   "bases": [
+    {
+     "id": "b3",
+     "kind": "EXPERT_CONFIRMATION",
+     "ref": {
+      "cycleId": 7,
+      "step": 1,
+      "model": "Claude",
+      "claimId": "k2"
+     },
+     "provenance": {
+      "model": "Claude",
+      "role": "verify"
+     }
+    }
+   ],
+   "claims": [
+    {
+     "id": "k2",
+     "rev": 2,
+     "statement": "в году 358 дней",
+     "status": "REFUTED",
+     "basisRefs": [
+      "b3"
+     ]
+    }
+   ]
+  },
+  "evidenceContractVersion": "P7-R3"
+ }
+]

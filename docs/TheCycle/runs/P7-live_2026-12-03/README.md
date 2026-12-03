@@ -47,3 +47,7 @@
 - Настоящий бэкап-каталог (showDirectoryPicker требует настоящего клика пользователя): использован шлюз-заглушка.
 - Поведение реальных проверяющих на предложенных инструкциях (например, выдают ли они coverage по запросу).
 - Нажатие `#circle-close` и `#circle-resume` кнопками: закрытие и возобновление выполнены вызовами runner (`resolveUnknown`, `resume`); читалось только UI-представление через `#circle-status`.
+
+## Повтор E-publication после P7-R5 (коммит e32b2589, версия 2.81.1184)
+
+Тот же способ (изолированный Chrome, расширение из worktree, скриптовые ответы моделей, новые вкладки). После closePartial: `finalPublication.refutedParts` = k2 (REFUTED, «в году 358 дней»), `unverifiedParts` = только k3 (CANDIDATE); k2 в «Не проверено» нет. Status показывает разделы «Проверено» (k1), «Не проверено» (k3), «Опровергнуто» (k2). Дефект 1 закрыт. Материалы: `E-publication-R5/` (requests.md, responses.md, packets.json, result.json, status.txt, status.png). Ответы моделей по-прежнему подставные.

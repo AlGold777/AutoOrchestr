@@ -1,0 +1,51 @@
+{
+ "phase": "PAUSED",
+ "lastDecision": {
+  "action": "PAUSE",
+  "reason": "PARTIAL_COMPLETE",
+  "stateVersion": 71,
+  "detail": {
+   "action": "COMPLETE",
+   "reason": "итог",
+   "refs": [
+    "cycle=1 step=1 model=GPT"
+   ],
+   "errors": [
+    "лучшие кандидаты: k1 [SUPPORTED], k3 [CANDIDATE]"
+   ]
+  }
+ },
+ "closed": {
+  "phase": "COMPLETED",
+  "finalStatus": "PARTIAL",
+  "reason": "OWNER_CLOSED_PARTIAL",
+  "finalPublication": {
+   "text": "в году 365 дней",
+   "composedFrom": [
+    {
+     "claimId": "k1",
+     "rev": 2,
+     "hash": "28298b04"
+    }
+   ],
+   "unverifiedParts": [
+    {
+     "kind": "claim",
+     "id": "k3",
+     "rev": 1,
+     "status": "CANDIDATE",
+     "text": "февраль содержит 28 дней"
+    }
+   ],
+   "refutedParts": [
+    {
+     "kind": "claim",
+     "id": "k2",
+     "rev": 2,
+     "status": "REFUTED",
+     "text": "в году 358 дней"
+    }
+   ]
+  }
+ }
+}
