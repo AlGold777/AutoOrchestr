@@ -398,6 +398,41 @@ test('P7-R5.2: через controller.closePartial итог с исчерпанн
   assert.ok(sumLen(pub) <= 200000);
 });
 
+test('P7-R5.3: через controller.closePartial при исчерпанном бюджете REFUTED+CANDIDATE закрытие проходит, все REFUTED в refutedParts', async () => {
+  const N = 52;
+  const st = (i) => 'q' + String(i).padStart(3, '0') + '='.repeat(1996);
+  const cands = (arr) => arr.map((x) => ({ ...x, basisRefs: x.basisRefs || [] }));
+  const refs = Array.from({ length: N }, (_, i) => ({ id: 'r' + String(i).padStart(3, '0'), rev: 1, statement: st(i), status: 'CANDIDATE' }));
+  const bulk = Array.from({ length: 60 }, (_, i) => ({ id: 'c' + String(i).padStart(3, '0'), rev: 1, statement: 'у'.repeat(4000), status: 'CANDIDATE' }));
+  const base = (id, c) => ({ id, kind: 'EXPERT_CONFIRMATION', ref: { cycleId: c, step: 1, model: 'Claude' }, provenance: { model: 'Claude', role: 'verify' } });
+  const v = (claim, knowledge) => json({ action: 'VERIFY', reason: 'r', refs: [REF], claim, procedure: proc, ...(knowledge ? { knowledge } : {}) });
+  const wrap = (store) => {
+    const out = {};
+    for (const k of Object.keys(store)) out[k] = typeof store[k] === 'function' ? store[k].bind(store) : store[k];
+    out.getPacket = async (...a) => { const p = await store.getPacket(...a); if (!p?.decision?.detail?.verificationRecord) return p; const q = JSON.parse(JSON.stringify(p)); delete q.decision.detail.verificationRecord.coverageSet; return q; };
+    return out;
+  };
+  const answers = [v(st(0), { claims: cands([{ id: 'k1', rev: 1, statement: 'x=1', status: 'CANDIDATE' }, ...refs, ...bulk]) })];
+  for (let i = 1; i <= N; i++) {
+    const cyc = 2 * i + 1;
+    answers.push(v(i < N ? st(i) : 'x=1', { bases: [base('b' + cyc, cyc)], claims: cands([{ ...refs[i - 1], rev: 2, status: 'REFUTED', basisRefs: ['b' + cyc] }]) }));
+  }
+  const cb = 2 * (N + 1) + 1;
+  answers.push(json({ action: 'COMPLETE', reason: 'ok', refs: [REF], verifies: 'k1', knowledge: { bases: [base('b' + cb, cb)], claims: [{ id: 'k1', rev: 2, statement: 'x=1', status: 'SUPPORTED', basisRefs: ['b' + cb] }] } }));
+  const fail = ans('CONTRADICTED', [{ id: 'p1', result: 'FAIL', evidence: 'контрпример', counterexample: { input: 'x=2', expected: '4', actual: '3' } }], COV);
+  const x = await fixture({ models: MODELS, workSchema: work, storeWrap: wrap, analystAnswers: answers,
+    verifierAnswers: [...Array.from({ length: N }, () => fail), ans('VERIFIED', [PASS], COV)] });
+  const r = await x.runner.start({ task: 'Solve', maxCalls: 1000 });
+  const closed = await closePartial(x.runner, r);
+  const pub = closed.state.finalPublication;
+  assert.ok(pub && K.isPublication(pub), JSON.stringify(closed.state.lastDecision));
+  assert.equal(pub.refutedParts.length, N);
+  assert.ok(pub.refutedParts.every((u) => u.status === 'REFUTED' && u.id && Number.isSafeInteger(u.rev)));
+  assert.ok(pub.unverifiedParts.every((u) => u.status !== 'REFUTED'));
+  assert.ok(sumLen(pub) <= 200000);
+  assert.equal(pub.refutedParts.reduce((n, u) => n + u.text.length, 0), 100000, 'бюджет REFUTED исчерпан и отдан целиком');
+});
+
 test('P7-R5.2: обязательство, усечение контекста и принятое противоречие с текстом 9000 знаков усекаются до PUB_CAP и помечаются textTruncated', () => {
   const long = 'ж'.repeat(9000);
   const s = { taskVersion: 1, needsReassessment: [], claims: {}, obligations: { o1: { id: 'o1', rev: 1, status: 'OPEN', statement: long } },
@@ -410,4 +445,44 @@ test('P7-R5.2: обязательство, усечение контекста �
   // короткие тексты без пометки
   const q = K.composePartial({ ...s, obligations: { o1: { id: 'o1', rev: 1, status: 'OPEN', statement: 'коротко' } } }, [], 1);
   assert.equal(q.unverifiedParts[0].textTruncated, undefined);
+});
+
+test('P7-R5.3: остаток бюджета раздаётся — сохранённый текст REFUTED = min(потребность, бюджет); isPublication во всех вариантах', () => {
+  const refSum = (p) => p.refutedParts.reduce((n, u) => n + u.text.length, 0);
+  // 200001 по 1 символу: сохранено ровно 200000
+  let p = K.composePartial(mkS(gen(200001, 'r', 'REFUTED', 1)), [], 1);
+  inv(p, 200001); assert.equal(refSum(p), 200000);
+  assert.equal(p.refutedParts.filter((u) => u.text === '' && u.textTruncated === true).length, 1);
+  // 200001 по 4000: бюджет использован полностью
+  p = K.composePartial(mkS(gen(200001, 'r', 'REFUTED', 4000)), [], 1);
+  inv(p, 200001); assert.equal(refSum(p), 200000);
+  // 60 по 4000 без непроверенных: B=200000, D=240000 → 200000
+  p = K.composePartial(mkS(gen(60, 'r', 'REFUTED', 4000)), [], 1);
+  inv(p, 60); assert.equal(refSum(p), 200000);
+  // меньше бюджета: текст целиком
+  p = K.composePartial(mkS(gen(30, 'r', 'REFUTED', 4000)), [], 1);
+  inv(p, 30); assert.equal(refSum(p), 120000); assert.ok(p.refutedParts.every((u) => u.textTruncated === undefined));
+  // смесь коротких и длинных: D=1000*1 + 100*4000 > B
+  p = K.composePartial(mkS([...gen(1000, 'a', 'REFUTED', 1), ...gen(100, 'b', 'REFUTED', 4000)]), [], 1);
+  inv(p, 1100); assert.equal(refSum(p), 200000); assert.ok(p.refutedParts.filter((u) => u.id.startsWith('a')).every((u) => u.text.length === 1));
+  // REFUTED + CANDIDATE: B = PUB_TOTAL - min(половина, потребность); сумма REFUTED = min(D, B), всего не больше PUB_TOTAL
+  const cs = mkS([...gen(60, 'r', 'REFUTED', 4000), ...gen(60, 'c', 'CANDIDATE', 4000)]);
+  p = K.composePartial(cs, [], 1);
+  inv(p, 60); assert.equal(refSum(p), 100000); assert.equal(sumLen(p), 200000);
+  assert.deepEqual(p, K.composePartial(cs, [], 1), 'детерминированно');
+  // остаток отдаётся по порядку id
+  const q = K.composePartial(mkS(gen(3, 'r', 'REFUTED', 4000)), [], 1);
+  assert.equal(refSum(q), 12000);
+});
+test('P7-R5.3: isPublication — строгие refutedParts/unverifiedParts', () => {
+  const ok = { text: 'a', composedFrom: [], unverifiedParts: [{ kind: 'claim', id: 'k1', rev: 1, status: 'CANDIDATE', text: 'x' }], refutedParts: [{ kind: 'claim', id: 'k2', rev: 1, status: 'REFUTED', text: 'y' }] };
+  assert.ok(K.isPublication(ok), 'корректная старая публикация');
+  const mod = (f) => { const c = JSON.parse(JSON.stringify(ok)); f(c); return K.isPublication(c); };
+  assert.ok(!mod((c) => { c.refutedParts[0].status = 'CANDIDATE'; }), 'CANDIDATE в refutedParts');
+  assert.ok(!mod((c) => { delete c.refutedParts[0].status; }), 'refutedParts без status');
+  assert.ok(!mod((c) => { c.unverifiedParts[0].status = 'REFUTED'; }), 'REFUTED в unverifiedParts');
+  assert.ok(!mod((c) => { c.refutedParts[0].id = ''; }), 'пустой id');
+  assert.ok(!mod((c) => { c.refutedParts[0].rev = 1.5; }), 'rev');
+  assert.ok(!mod((c) => { c.refutedParts[0].kind = 'obligation'; }), 'kind');
+  assert.ok(!mod((c) => { c.refutedParts[0].textTruncated = false; }), 'textTruncated только true');
 });
