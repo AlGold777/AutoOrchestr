@@ -80,6 +80,11 @@ function ownerBlockText(ownerEvidence,taskChange){
    const text=last?String(e.text||''):String(e.text||'').replace(/\s+/g,' ').slice(0,OWNER_HEAD)+(String(e.text||'').length>OWNER_HEAD?'…':'');
    parts.push('— '+id+' ('+bind+meth+'):'+(text?'\n'+text:''));
    parts.push('готовое основание: '+JSON.stringify({id,kind:'OWNER_EVIDENCE',ref:{cycleId:Number.isSafeInteger(e.cycleId)&&e.cycleId>=1?e.cycleId:1},provenance:{role:'owner'}}));
+   // P7-R6.2: как использовать запись владельца с выводом — статус утверждения и закрытие обязательства делаются одним решением.
+   if(e.claimId&&Number.isSafeInteger(e.claimRev)&&(e.result==='PASS'||e.result==='FAIL')){
+    const st=e.result==='PASS'?'SUPPORTED':'REFUTED';
+    parts.push('как применить '+id+' одним решением: (1) в knowledge.bases объяви {id:\"'+id+'\",kind:\"OWNER_EVIDENCE\",ref:{cycleId:'+(Number.isSafeInteger(e.cycleId)&&e.cycleId>=1?e.cycleId:1)+',claimId:\"'+e.claimId+'\"},provenance:{role:\"owner\"}}; (2) измени утверждение '+e.claimId+' до rev '+(e.claimRev+1)+' (statement без изменений): status '+st+', basisRefs ['+JSON.stringify(id)+'], covers — массив id обязательств, которые оно закрывает; (3) обязательство закрой: status CLOSED, closeBasisRefs ['+JSON.stringify(id)+']. Не оставляй утверждение DISPUTED/CANDIDATE при COMPLETE.');
+   }
   });
   parts.push('Основание owner-N объявляй в том же цикле, где меняешь статус утверждения: повтор прежнего id отклоняется.');
   parts.push('[КОНЕЦ ВВОДА ВЛАДЕЛЬЦА]');

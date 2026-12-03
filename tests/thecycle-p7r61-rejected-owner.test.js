@@ -63,3 +63,29 @@ test('FAIL без текста-контрпримера и метод без р�
   const st = await x.store.load(r.researchId);
   assert.ok(!(st.ownerEvidence || []).some((e) => e.result === 'FAIL'));
 });
+
+// P7-R6.2: запрос аналитика содержит инструкцию применить запись владельца; следуя ей, закрытие принимается, но не даёт VERIFIED.
+test('R6.2: блок владельца подсказывает смену статуса и закрытие с covers; следование подсказке принимается', async () => {
+  const x = await fixture({ models: ['GPT'], analystAnswers: [
+    json({ action: 'WAIT_OWNER', reason: 'нужен ответ', refs: [REF], question: 'x=1 верно?', claimRef: 'k1@1',
+      knowledge: { obligations: [{ id: 'o1', rev: 1, requirementRef: 'R1', statement: 'x=1', status: 'OPEN' }],
+        claims: [{ id: 'k1', rev: 1, statement: 'x=1', status: 'CANDIDATE', basisRefs: [] }] } }),
+    json({ action: 'COMPLETE', reason: 'владелец подтвердил', refs: [REF], verifies: 'k1',
+      knowledge: { obligations: [{ id: 'o1', rev: 2, requirementRef: 'R1', statement: 'x=1', status: 'CLOSED', closeBasisRefs: ['owner-1'] }],
+        claims: [{ id: 'k1', rev: 2, statement: 'x=1', status: 'SUPPORTED', basisRefs: ['owner-1'], covers: ['o1'] }],
+        bases: [{ id: 'owner-1', kind: 'OWNER_EVIDENCE', ref: { cycleId: 1, claimId: 'k1' }, provenance: { role: 'owner' } }] } }),
+  ] });
+  const r = await x.runner.start({ task: 'Solve it', maxCalls: 20 });
+  await x.runner.resume(r.researchId, { ownerInput: { text: 'x=1', result: 'PASS', procedureRef: 'подстановка' } });
+  const st = await x.store.load(r.researchId);
+  const e = st.ownerEvidence.at(-1);
+  assert.equal(e.claimId, 'k1');
+  assert.notEqual(st.lastDecision.reason, 'KNOWLEDGE_REJECTED', JSON.stringify(st.lastDecision));
+  assert.notEqual(st.finalStatus, 'VERIFIED_SOLUTION');
+  const P = require('../disput/thecycle/circle-policy.js');
+  const text = (P.ownerBlockText || (() => ''))(st.ownerEvidence);
+  assert.match(text, /как применить owner-1/);
+  assert.match(text, /covers/);
+  assert.match(text, /closeBasisRefs/);
+  assert.match(text, /status SUPPORTED/);
+});
