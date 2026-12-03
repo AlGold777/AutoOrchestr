@@ -1,0 +1,51 @@
+{
+  "researchId": "circle-2eb2bd5a-6f55-46c4-9242-2fcdd17e79a8",
+  "phase": "PAUSED",
+  "cycle": 10,
+  "budget": {
+    "maxCalls": 16,
+    "usedCalls": 12
+  },
+  "decision": {
+    "action": "PAUSE",
+    "reason": "KNOWLEDGE_REJECTED",
+    "stateVersion": 101,
+    "detail": {
+      "action": "COMPLETE",
+      "reason": "Владелец принял вывод по k1@1 и предписал завершить исследование без новых запросов. ",
+      "refs": [
+        "cycle=1 step=1 model=Gemini",
+        "cycle=1 step=1 model=DeepSeek"
+      ],
+      "errors": [
+        "KNOWLEDGE_NO_BASIS: закрытие o1: основание owner-1 не привязано к утверждению (obligationId не доказательство)"
+      ]
+    }
+  },
+  "pendingBackup": null,
+  "pauseReason": "KNOWLEDGE_REJECTED",
+  "lastDecision": {
+    "action": "PAUSE",
+    "reason": "KNOWLEDGE_REJECTED",
+    "stateVersion": 101,
+    "detail": {
+      "action": "COMPLETE",
+      "reason": "Владелец принял вывод по k1@1 и предписал завершить исследование без новых запросов. ",
+      "refs": [
+        "cycle=1 step=1 model=Gemini",
+        "cycle=1 step=1 model=DeepSeek"
+      ],
+      "errors": [
+        "KNOWLEDGE_NO_BASIS: закрытие o1: основание owner-1 не привязано к утверждению (obligationId не доказательство)"
+      ]
+    }
+  },
+  "standard": {
+    "version": 1,
+    "level": "EXPERT_SUPPORTED",
+    "independence": "FRESH_TAB_OTHER_MODEL"
+  },
+  "result": [
+    "{\"action\": \"COMPLETE\", \"reason\": \"Владелец принял вывод по k1@1 и предписал завершить исследование без новых запросов. \", \"refs\": [\"cycle=1 step=1 model=Gemini\", \"cycle=1 step=1 model=DeepSeek\"], \"verifies\": \"k1\", \"knowledge\": {\"bases\": [{\"id\": \"owner-1\", \"kind\": \"OWNER_EVIDENCE\", \"ref\": {\"cycleId\": 9}, \"provenance\": {\"role\": \"owner\"}}], \"claims\": [{\"id\": \"k1\", \"rev\": 2, \"statement\": \"Число 91 не является простым и раскладывается на 7 × 13\", \"status\": \"SUPPORTED\", \"basisRefs\": [\"b1\", \"b2\", \"owner-1\"]}], \"obligations\": [{\"id\": \"o1\", \"rev\": 2, \"requirementRef\": \"R1\", \"statement\": \"Определить, является ли число 91 простым, дать короткое доказательство и независимо проверить вывод другой моделью\", \"status\": \"CLOSED\", \"closeBasisRefs\": [\"owner-1\"], \"covers\": [\"o1\"]}]}}"
+  ]
+}

@@ -1,0 +1,68 @@
+{
+  "researchId": "circle-2eb2bd5a-6f55-46c4-9242-2fcdd17e79a8",
+  "phase": "PAUSED",
+  "cycle": 9,
+  "budget": {
+    "maxCalls": 12,
+    "usedCalls": 11
+  },
+  "decision": {
+    "action": "PAUSE",
+    "reason": "WAIT_OWNER",
+    "stateVersion": 90,
+    "detail": {
+      "action": "WAIT_OWNER",
+      "reason": "Проверка k1@1 дала INSUFFICIENT из-за недоказанной независимости, бюджет циклов исчерпан; нужно решение владельца.",
+      "claimRef": "k1@1",
+      "refs": [
+        "cycle=1 step=1 model=Gemini",
+        "cycle=1 step=1 model=DeepSeek"
+      ]
+    }
+  },
+  "pendingBackup": null,
+  "pauseReason": "WAIT_OWNER",
+  "lastDecision": {
+    "action": "PAUSE",
+    "reason": "WAIT_OWNER",
+    "stateVersion": 90,
+    "detail": {
+      "action": "WAIT_OWNER",
+      "reason": "Проверка k1@1 дала INSUFFICIENT из-за недоказанной независимости, бюджет циклов исчерпан; нужно решение владельца.",
+      "claimRef": "k1@1",
+      "refs": [
+        "cycle=1 step=1 model=Gemini",
+        "cycle=1 step=1 model=DeepSeek"
+      ]
+    }
+  },
+  "ownerQuestion": {
+    "claimRef": "k1@1"
+  },
+  "standard": {
+    "version": 1,
+    "level": "EXPERT_SUPPORTED",
+    "independence": "FRESH_TAB_OTHER_MODEL"
+  },
+  "lastOutcome": {
+    "outcome": "DECISION",
+    "phase": "PAUSED",
+    "cycle": 9,
+    "decision": {
+      "action": "PAUSE",
+      "reason": "WAIT_OWNER",
+      "detail": {
+        "action": "WAIT_OWNER",
+        "refs": [
+          "cycle=1 step=1 model=Gemini",
+          "cycle=1 step=1 model=DeepSeek"
+        ],
+        "reason": "Проверка k1@1 дала INSUFFICIENT из-за недоказанной независимости, бюджет циклов исчерпан; нужно решение владельца.",
+        "claimRef": "k1@1"
+      }
+    }
+  },
+  "result": [
+    "{\"action\":\"WAIT_OWNER\",\"reason\":\"Проверка k1@1 дала INSUFFICIENT из-за недоказанной независимости, бюджет циклов исчерпан; нужно решение владельца.\",\"refs\":[\"cycle=1 step=1 model=Gemini\",\"cycle=1 step=1 model=DeepSeek\"],\"claimRef\":\"k1@1\"}"
+  ]
+}
